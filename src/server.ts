@@ -110,7 +110,10 @@ async function serveStatic(
     res.writeHead(200, {
       ...securityHeaders(),
       "Content-Type": MIME[extname(absolute).toLowerCase()] ?? "application/octet-stream",
-      "Cache-Control": relative === "index.html" ? "no-cache" : "public, max-age=3600",
+      "Cache-Control":
+        relative === "index.html" || /\.(?:js|css)$/i.test(relative)
+          ? "no-cache"
+          : "public, max-age=3600",
     });
     res.end(req.method === "HEAD" ? undefined : data);
     return true;
