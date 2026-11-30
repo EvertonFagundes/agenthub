@@ -420,18 +420,26 @@ async function loadHealth() {
 
     const provider = $("#provider");
     const openaiOption = provider?.querySelector('option[value="openai"]');
+    const opencodeOption = provider?.querySelector('option[value="opencode"]');
     const available = Boolean(app.health?.providers?.openai);
+    const opencodeAvailable = Boolean(app.health?.providers?.opencode);
 
     if (openaiOption && !available) {
       openaiOption.textContent = "OpenAI (sem chave)";
       openaiOption.disabled = true;
     }
 
+    if (opencodeOption && !opencodeAvailable) {
+      opencodeOption.textContent = "OpenCode (não configurado)";
+      opencodeOption.disabled = true;
+    }
+
     if (app.health?.defaults) {
       const defaults = app.health.defaults;
       if (provider) {
-        provider.value =
-          defaults.provider === "openai" && available ? "openai" : "mock";
+        if (defaults.provider === "openai" && available) provider.value = "openai";
+        else if (defaults.provider === "opencode" && opencodeAvailable) provider.value = "opencode";
+        else provider.value = "mock";
       }
       const concurrency = $("#concurrency");
       if (concurrency) concurrency.value = String(defaults.concurrency ?? 3);
@@ -1032,8 +1040,8 @@ async function startMission(payload) {
     await openRun(data.run.id);
     toast("Missão iniciada. O time já está trabalhando.", "success");
     if (hint) {
-      hint.textContent = "O modo simulação funciona sem chave de API e mostra todo o fluxo.";
       hint.classList.remove("error");
+      syncProviderFields();
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erro ao criar a missão.";
@@ -1085,6 +1093,14 @@ function syncProviderFields() {
   } else if (provider === "openai") {
     hint.textContent = "Usa a OPENAI_API_KEY e a OPENAI_BASE_URL configuradas no servidor.";
     hint.classList.remove("error");
+  } else if (provider === "opencode" && !app.health?.providers?.opencode) {
+    hint.textContent =
+      "OpenCode sem agentes configurados. Defina AGENTHUB_OPENCODE_AGENT ou AGENTHUB_OPENCODE_AGENTS no servidor.";
+    hint.classList.add("error");
+  } else if (provider === "opencode") {
+    hint.textContent =
+      "Usa os agentes mapeados no servidor. Cada tarefa abre uma sessão própria no OpenCode.";
+    hint.classList.remove("error");
   } else {
     hint.textContent = "O modo simulação funciona sem chave de API e mostra todo o fluxo.";
     hint.classList.remove("error");
@@ -1110,6 +1126,14 @@ function bindEvents() {
     if (provider === "openai" && !openaiAvailable) {
       const hint = $("#form-hint");
       hint.textContent = "Configure OPENAI_API_KEY no servidor para usar este provider.";
+      hint.classList.add("error");
+      return;
+    }
+
+    if (provider === "opencode" && !app.health?.providers?.opencode) {
+      const hint = $("#form-hint");
+      hint.textContent =
+        "Configure AGENTHUB_OPENCODE_AGENT ou AGENTHUB_OPENCODE_AGENTS no servidor para usar seus agentes.";
       hint.classList.add("error");
       return;
     }

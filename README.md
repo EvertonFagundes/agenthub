@@ -113,7 +113,7 @@ O dashboard fala com o servidor por **Server-Sent Events**. A cada transição d
 
 ## Agentes reais
 
-A AgentHub não é acoplada a um fornecedor. O provider `openai` funciona com qualquer API compatível com `POST /chat/completions` — OpenAI, OpenRouter, Groq, Together, Ollama, LM Studio e afins.
+A AgentHub não é acoplada a um fornecedor. O provider `openai` funciona com qualquer API compatível com `POST /chat/completions` — OpenAI, OpenRouter, Groq, Together, Ollama, LM Studio e afins. O provider `opencode` usa os agentes que você já configurou no OpenCode local.
 
 ### OpenAI
 
@@ -139,6 +139,53 @@ $env:OPENAI_API_KEY = "ollama"
 npm run mission -- "Plano de conteúdo para 30 dias" --provider openai --model qwen2.5:14b
 ```
 
+### Seus agentes do OpenCode
+
+O provider `opencode` executa uma chamada do CLI para cada etapa e usa os agentes, modelos, permissões, skills e MCP que você já configurou no OpenCode. O AgentHub continua responsável pelo plano, pelas dependências, pela revisão e pela síntese.
+
+Pré-requisitos:
+
+- OpenCode V2 instalado e autenticado (`opencode --version`);
+- um agente `primary` ou `all` para cada papel que você quer usar. Agentes `subagent` puros não podem ser selecionados diretamente pelo `opencode run --agent`.
+
+O jeito mais rápido é usar um único agente para todos os papéis:
+
+```powershell
+$env:AGENTHUB_OPENCODE_AGENT = "plan"
+npm run mission -- "Criar um guia de rotina para freelancers" --provider opencode
+```
+
+Para dar um agente diferente a cada papel:
+
+```powershell
+$env:AGENTHUB_OPENCODE_AGENTS = '{"planner":"plan","research":"plan","analysis":"plan","writing":"plan","build":"build","design":"plan","reviewer":"plan","synthesizer":"plan"}'
+npm run mission -- "Criar um guia de rotina para freelancers" --provider opencode
+```
+
+Cada chamada roda `opencode run --format json --agent <id>`, envia o prompt pelo **stdin** e lê os eventos NDJSON. Uma sessão nova é criada por chamada; o estado compartilhado entre tarefas continua sendo passado pelo próprio briefing da AgentHub.
+
+Para garantir que um agente não altere arquivos, crie um agente dedicado e somente leitura:
+
+```md
+---
+description: Pesquisa e organiza contexto para a AgentHub
+mode: primary
+permissions:
+  - action: edit
+    resource: "*"
+    effect: deny
+  - action: shell
+    resource: "*"
+    effect: deny
+---
+
+Você é um pesquisador. Produza notas estruturadas, com fatos, suposições e lacunas separados.
+```
+
+Salve em `.opencode/agents/agenthub-pesquisa.md` (o id vira `agenthub-pesquisa`) ou em `~/.config/opencode/agents/`. Use o id no mapa `AGENTHUB_OPENCODE_AGENTS`.
+
+O adaptador orienta o agente a não usar ferramentas por padrão, mas **quem garante isso são as permissões do agente**, não o prompt. Se você habilitar `AGENTHUB_OPENCODE_ALLOW_TOOLS=true`, tarefas paralelas podem disputar o mesmo diretório: rode em um worktree separado ou use `AGENTHUB_OPENCODE_CWD` para isolar o trabalho.
+
 ### Variáveis de ambiente
 
 | Variável | Padrão | Descrição |
@@ -151,6 +198,15 @@ npm run mission -- "Plano de conteúdo para 30 dias" --provider openai --model q
 | `AGENTHUB_PORT` | `4317` | Porta do dashboard |
 | `AGENTHUB_DATA_DIR` | `.agenthub` | Onde as missões são salvas |
 | `AGENTHUB_MOCK_DELAY_MS` | aleatório | Latência simulada por chamada |
+| `AGENTHUB_OPENCODE_AGENT` | — | Um agente do OpenCode para todos os papéis |
+| `AGENTHUB_OPENCODE_AGENTS` | — | JSON `papel → agente` (sobrepõe o atalho) |
+| `AGENTHUB_OPENCODE_BIN` | `opencode` | Executável do OpenCode |
+| `AGENTHUB_OPENCODE_MODEL` | — | Modelo opcional no formato `provider/modelo` |
+| `AGENTHUB_OPENCODE_CWD` | diretório atual | Diretório de trabalho dos agentes |
+| `AGENTHUB_OPENCODE_TIMEOUT_MS` | `600000` | Timeout por chamada, em ms |
+| `AGENTHUB_OPENCODE_ALLOW_TOOLS` | `false` | Instrui o agente a poder usar ferramentas |
+| `AGENTHUB_OPENCODE_AUTO` | `false` | Passa `--auto` ao OpenCode (aprovação automática) |
+| `AGENTHUB_OPENCODE_STANDALONE` | `false` | Passa `--standalone` ao OpenCode |
 
 Copie `.env.example` para `.env` se preferir manter tudo em um arquivo. O arquivo `.env` não é carregado automaticamente; exporte as variáveis ou use seu gerenciador de secrets preferido.
 
@@ -166,8 +222,13 @@ agenthub list                       # lista missões salvas
 Opções:
 
 ```text
---provider mock|openai              # provider dos agentes
+--provider mock|openai|opencode    # provider dos agentes
 --model <nome>                      # modelo OpenAI/compatível
+--opencode-agent <id>               # um agente do OpenCode para todos os papéis
+--opencode-map <json>               # mapa papel → agente do OpenCode
+--opencode-model <modelo>           # modelo opcional do OpenCode
+--opencode-bin <caminho>            # executável do OpenCode
+--opencode-tools                    # permite ferramentas nos agentes do OpenCode
 --concurrency <1-6>                 # tarefas simultâneas
 --context <texto>                   # contexto adicional do briefing
 --port <porta>                      # porta do dashboard
@@ -181,6 +242,7 @@ Exemplos:
 ```bash
 npm run demo -- --concurrency 5
 npm run mission -- "Plano de go-to-market para um app de meditação" --provider openai
+npm run mission -- "Guia de rotina para freelancers" --provider opencode --opencode-agent plan
 npm run serve
 npm run list
 ```
@@ -227,6 +289,7 @@ src/
 ├── providers/
 │   ├── mock.ts     # simulação determinística, sem API
 │   ├── openai.ts   # provider compatível com /chat/completions
+│   ├── opencode.ts # adaptador CLI para agentes do OpenCode
 │   └── index.ts    # factory e detecção de configuração
 ├── store.ts        # state.json e artefatos em disco
 ├── config.ts       # variáveis de ambiente e defaults
@@ -243,6 +306,8 @@ public/
 test/
 ├── utils.test.ts   # parser de JSON e utilidades
 ├── plan.test.ts    # validação de DAG e ciclos
+├── openai.test.ts  # provider compatível com OpenAI
+├── opencode.test.ts # parser NDJSON, mapeamento e spawn do CLI
 └── hub.test.ts     # missão completa, paralelismo e cancelamento
 ```
 
@@ -250,7 +315,7 @@ Decisões de projeto:
 
 - **Sem framework no frontend.** O dashboard é HTML/CSS/JavaScript puro; o renderer Markdown escapa todo HTML antes de formatar.
 - **Sem banco de dados.** Cada missão vira uma pasta com `state.json` e artefatos Markdown, fácil de versionar, inspecionar e apagar.
-- **Só texto, sem ferramentas.** Os agentes não executam comandos, não acessam arquivos e não navegam na web. Isso mantém a superfície de risco pequena; qualquer integração com ferramentas deve ser adicionada com sandbox e permissões explícitas.
+- **Texto por padrão.** `mock` e `openai` não executam comandos, não acessam arquivos e não navegam na web. O provider `opencode` pode dar aos agentes as ferramentas que eles já têm; nesse caso, a segurança depende das permissões configuradas no próprio agente. Para trabalho com ferramentas, use agentes somente leitura ou worktrees isolados.
 - **Local-first.** O servidor escuta em `127.0.0.1` e não envia telemetria. As únicas chamadas externas vão para o endpoint configurado.
 - **Estado explícito.** Cada tarefa tem máquina de estados (`pending → running → reviewing → revising → done/failed`) e a missão inteira também. Nada de progresso implícito.
 
@@ -270,7 +335,9 @@ Testes atuais cobrem:
 - validação de plano, papéis, dependências, ciclos e limite de tarefas;
 - missão completa com revisão e correção;
 - execução paralela respeitando o limite de concorrência;
-- cancelamento com preservação do estado.
+- cancelamento com preservação do estado;
+- parser NDJSON, tokens, erros e mapeamento de agentes do OpenCode;
+- execução do adaptador do OpenCode com um CLI falso, incluindo stdin.
 
 O GitHub Actions roda `typecheck`, testes e build em cada push para `main`.
 
@@ -278,6 +345,9 @@ O GitHub Actions roda `typecheck`, testes e build em cada push para `main`.
 
 - O modo simulação é um **template determinístico**, não inteligência real. Use um modelo para conteúdo de verdade.
 - A revisão também é feita por LLM; ela reduz erros, mas não garante correção factual.
+- O provider `opencode` depende do CLI V2 e de agentes `primary`/`all`. Agentes `subagent` puros não são selecionáveis diretamente.
+- Cada chamada do OpenCode abre um processo e uma sessão; uma missão completa pode levar muitos minutos. O timeout é por chamada, não por missão, e o dashboard acompanha o estado por tarefa — não o streaming token a token.
+- O AgentHub não impõe permissões de ferramentas aos agentes do OpenCode. Se o agente puder editar arquivos ou rodar shell, isso continua valendo durante a missão; configure permissões restritivas ou use um diretório/worktree isolado.
 - Missões em andamento não são retomadas depois de reiniciar o servidor: elas são marcadas como interrompidas e os artefatos já gerados continuam em disco.
 - O dashboard não tem autenticação e foi desenhado para uso local. Não exponha a porta na internet sem adicionar autenticação, TLS e limites de requisição.
 - Não há controle de custo por missão. Acompanhe o uso de tokens no dashboard e no relatório.
@@ -290,6 +360,7 @@ O GitHub Actions roda `typecheck`, testes e build em cada push para `main`.
 - exportação do pacote final em ZIP/PDF;
 - múltiplos revisores e votação;
 - integração opcional com ferramentas (shell, navegador, arquivos) via sandbox;
+- integração nativa com o servidor do OpenCode, com streaming e permissões em tempo real;
 - adaptadores para outros formatos de API;
 - autenticação para uso em rede local compartilhada.
 

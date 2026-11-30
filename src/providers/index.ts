@@ -1,19 +1,25 @@
 import { MockProvider } from "./mock.js";
 import { OpenAIProvider } from "./openai.js";
+import { OpenCodeProvider, type AgentMap } from "./opencode.js";
 import type { Provider } from "./types.js";
 
 export type { Provider, CompletionMeta, CompletionRequest, CompletionResult } from "./types.js";
-export { MockProvider, OpenAIProvider };
+export { MockProvider, OpenAIProvider, OpenCodeProvider };
+export type { AgentMap };
 
 export interface ProviderFactoryOptions {
   model?: string;
   apiKey?: string;
   baseUrl?: string;
   mockDelayMs?: number | [number, number];
+  opencodeAgents?: AgentMap;
+  opencodeAgent?: string;
+  opencodeBin?: string;
+  opencodeModel?: string;
 }
 
 export function isSupportedProvider(kind: string): boolean {
-  return ["mock", "openai"].includes(kind.trim().toLowerCase());
+  return ["mock", "openai", "opencode"].includes(kind.trim().toLowerCase());
 }
 
 export function createProvider(kind: string, options: ProviderFactoryOptions = {}): Provider {
@@ -42,12 +48,25 @@ export function createProvider(kind: string, options: ProviderFactoryOptions = {
     });
   }
 
-  throw new Error(`Provider desconhecido: "${kind}". Use "mock" ou "openai".`);
+  if (normalized === "opencode") {
+    return new OpenCodeProvider({
+      agents: options.opencodeAgents,
+      defaultAgent: options.opencodeAgent,
+      bin: options.opencodeBin,
+      model: options.opencodeModel,
+    });
+  }
+
+  throw new Error(`Provider desconhecido: "${kind}". Use "mock", "openai" ou "opencode".`);
 }
 
-export function providerAvailability(): { mock: boolean; openai: boolean } {
+export function providerAvailability(): { mock: boolean; openai: boolean; opencode: boolean } {
   return {
     mock: true,
     openai: Boolean((process.env.OPENAI_API_KEY ?? "").trim()),
+    opencode: Boolean(
+      (process.env.AGENTHUB_OPENCODE_AGENT ?? "").trim() ||
+        (process.env.AGENTHUB_OPENCODE_AGENTS ?? "").trim(),
+    ),
   };
 }

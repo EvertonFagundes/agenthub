@@ -81,6 +81,22 @@ function flagBool(flags: Map<string, string | boolean>, key: string): boolean {
   return flags.get(key) === true || flags.get(key) === "true";
 }
 
+function applyOpenCodeFlags(flags: Map<string, string | boolean>): void {
+  const agent = flagString(flags, "opencode-agent");
+  if (agent) process.env.AGENTHUB_OPENCODE_AGENT = agent;
+
+  const map = flagString(flags, "opencode-map");
+  if (map) process.env.AGENTHUB_OPENCODE_AGENTS = map;
+
+  const model = flagString(flags, "opencode-model");
+  if (model) process.env.AGENTHUB_OPENCODE_MODEL = model;
+
+  const bin = flagString(flags, "opencode-bin");
+  if (bin) process.env.AGENTHUB_OPENCODE_BIN = bin;
+
+  if (flagBool(flags, "opencode-tools")) process.env.AGENTHUB_OPENCODE_ALLOW_TOOLS = "true";
+}
+
 function configFromFlags(flags: Map<string, string | boolean>): AppConfig {
   const overrides: Partial<AppConfig> = {
     openBrowser: !flagBool(flags, "no-open"),
@@ -212,7 +228,7 @@ async function runMission(
   options: { exitAfter?: boolean; demo?: boolean },
 ): Promise<void> {
   if (!isSupportedProvider(config.provider)) {
-    throw new Error(`Provider inválido: "${config.provider}". Use "mock" ou "openai".`);
+    throw new Error(`Provider inválido: "${config.provider}". Use "mock", "openai" ou "opencode".`);
   }
 
   banner();
@@ -295,8 +311,13 @@ function help(): void {
   console.log("  list                         Lista as missões salvas");
   console.log("");
   console.log(`${paint.bold("Opções:")}`);
-  console.log("  --provider mock|openai       Provider dos agentes (padrão: mock)");
+  console.log("  --provider <nome>            mock, openai ou opencode (padrão: mock)");
   console.log("  --model <nome>               Modelo OpenAI/compatível (padrão: gpt-4.1-mini)");
+  console.log("  --opencode-agent <id>        Um agente do OpenCode para todos os papéis");
+  console.log("  --opencode-map <json>        Mapa papel → agente: '{\"planner\":\"plan\"}'");
+  console.log("  --opencode-model <modelo>    Modelo do OpenCode (opcional; provider/modelo)");
+  console.log("  --opencode-bin <caminho>     Executável do OpenCode (padrão: opencode)");
+  console.log("  --opencode-tools             Permite ferramentas nos agentes do OpenCode");
   console.log("  --concurrency <1-6>          Tarefas simultâneas (padrão: 3)");
   console.log("  --context <texto>            Contexto adicional para o briefing");
   console.log("  --port <porta>               Porta do dashboard (padrão: 4317)");
@@ -308,11 +329,13 @@ function help(): void {
   console.log("  npm run demo");
   console.log('  npm run mission -- "Criar o plano de lançamento de um SaaS de agenda"');
   console.log('  npm run mission -- "Plano de conteúdo para 30 dias" --provider openai');
+  console.log('  npm run mission -- "Plano de conteúdo para 30 dias" --provider opencode --opencode-agent plan');
   console.log("");
 }
 
 async function main(): Promise<void> {
   const parsed = parseArgs(process.argv);
+  applyOpenCodeFlags(parsed.flags);
   const config = configFromFlags(parsed.flags);
 
   switch (parsed.command) {

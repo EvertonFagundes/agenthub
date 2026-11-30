@@ -225,12 +225,18 @@ async function handleRequest(
 
     const provider = typeof body.provider === "string" ? body.provider.trim().toLowerCase() : config.provider;
     if (!isSupportedProvider(provider)) {
-      throw new HttpError(400, 'Provider inválido. Use "mock" ou "openai".');
+      throw new HttpError(400, 'Provider inválido. Use "mock", "openai" ou "opencode".');
     }
     if (provider === "openai" && !providerAvailability().openai) {
       throw new HttpError(
         400,
         "OPENAI_API_KEY não configurada. Defina a variável no servidor ou use o modo simulação.",
+      );
+    }
+    if (provider === "opencode" && !providerAvailability().opencode) {
+      throw new HttpError(
+        400,
+        "OpenCode sem agentes configurados. Defina AGENTHUB_OPENCODE_AGENT ou AGENTHUB_OPENCODE_AGENTS no servidor.",
       );
     }
 
