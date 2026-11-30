@@ -61,12 +61,22 @@ export function createProvider(kind: string, options: ProviderFactoryOptions = {
 }
 
 export function providerAvailability(): { mock: boolean; openai: boolean; opencode: boolean } {
+  let opencode = false;
+  const configured =
+    (process.env.AGENTHUB_OPENCODE_AGENT ?? "").trim() ||
+    (process.env.AGENTHUB_OPENCODE_AGENTS ?? "").trim();
+  if (configured) {
+    try {
+      new OpenCodeProvider();
+      opencode = true;
+    } catch {
+      opencode = false;
+    }
+  }
+
   return {
     mock: true,
     openai: Boolean((process.env.OPENAI_API_KEY ?? "").trim()),
-    opencode: Boolean(
-      (process.env.AGENTHUB_OPENCODE_AGENT ?? "").trim() ||
-        (process.env.AGENTHUB_OPENCODE_AGENTS ?? "").trim(),
-    ),
+    opencode,
   };
 }
