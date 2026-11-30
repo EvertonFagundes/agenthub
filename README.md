@@ -26,6 +26,7 @@ A AgentHub aplica a lógica de uma equipe de verdade:
 - **um plano explícito** — tarefas com papéis, dependências e critérios de aceite;
 - **trabalho em paralelo** — especialistas independentes avançam ao mesmo tempo;
 - **controle de qualidade** — um revisor avalia cada entrega e pode pedir correção;
+- **retomada sem perder trabalho** — missões que falham podem ser reiniciadas preservando tarefas e artefatos já aprovados;
 - **consolidação** — um editor transforma peças separadas em um entregável coeso;
 - **observabilidade** — plano, agentes, tarefas, eventos e artefatos ao vivo.
 
@@ -275,6 +276,9 @@ O dashboard é só um cliente. Também é possível operar a central pela API lo
 | `GET` | `/api/runs/:id/events` | Stream SSE de atualizações |
 | `GET` | `/api/runs/:id/artifacts/:artifactId` | Conteúdo do artefato (`?download=1`) |
 | `POST` | `/api/runs/:id/cancel` | Cancela a missão |
+| `POST` | `/api/runs/:id/retry` | Reinicia uma missão falha ou cancelada |
+
+Se uma missão falhar ou for cancelada, o dashboard mostra o botão **Reiniciar missão**. A retomada preserva as tarefas aprovadas e os artefatos em disco; tarefas incompletas voltam para a fila e artefatos existentes são reavaliados antes de uma nova geração. A API equivalente é `POST /api/runs/:id/retry`.
 
 Exemplo:
 
@@ -354,6 +358,8 @@ Testes atuais cobrem:
 - missão completa com revisão e correção;
 - execução paralela respeitando o limite de concorrência;
 - cancelamento com preservação do estado;
+- retomada de missão falha preservando tarefas aprovadas;
+- reaproveitamento de artefato existente antes de gerar de novo;
 - parser NDJSON, tokens, erros e mapeamento de agentes do OpenCode;
 - execução do adaptador do OpenCode com um CLI falso, incluindo stdin.
 
@@ -366,14 +372,14 @@ O GitHub Actions roda `typecheck`, testes e build em cada push para `main`.
 - O provider `opencode` depende do CLI V2 e de agentes `primary`/`all`. Agentes `subagent` puros não são selecionáveis diretamente.
 - Cada chamada do OpenCode abre um processo e uma sessão; uma missão completa pode levar muitos minutos. O timeout é por chamada, não por missão, e o dashboard acompanha o estado por tarefa — não o streaming token a token.
 - O AgentHub não impõe permissões de ferramentas aos agentes do OpenCode. Se o agente puder editar arquivos ou rodar shell, isso continua valendo durante a missão; configure permissões restritivas ou use um diretório/worktree isolado.
-- Missões em andamento não são retomadas depois de reiniciar o servidor: elas são marcadas como interrompidas e os artefatos já gerados continuam em disco.
+- Missões em andamento não são retomadas automaticamente depois de reiniciar o servidor: elas são marcadas como interrompidas, mas podem ser reiniciadas pelo dashboard ou pela API, preservando os artefatos já gerados.
 - O dashboard não tem autenticação e foi desenhado para uso local. Não exponha a porta na internet sem adicionar autenticação, TLS e limites de requisição.
 - Não há controle de custo por missão. Acompanhe o uso de tokens no dashboard e no relatório.
 - Conteúdo de LLM é tratado como não confiável: o dashboard escapa HTML, mas você deve revisar o resultado antes de publicar ou executar qualquer coisa.
 
 ## Roadmap
 
-- retomada de missões interrompidas;
+- retomada automática de missões após reinício do servidor;
 - orçamento máximo de tokens por missão;
 - exportação do pacote final em ZIP/PDF;
 - múltiplos revisores e votação;

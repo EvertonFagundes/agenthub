@@ -254,6 +254,69 @@ export class Hub {
     return state;
   }
 
+  /**
+   * Retoma uma missão que falhou ou foi cancelada sem descartar o trabalho já
+   * aprovado. Tarefas concluídas e seus artefatos são preservados; tarefas
+   * incompletas voltam para a fila e artefatos existentes são reavaliados antes
+   * de uma nova geração.
+   */
+  async retry(runId: string): Promise<RunState> {
+    const state = this.runs.get(runId);
+    if (!state) throw new Error(`Missão não encontrada: ${runId}`);
+    if (this.executions.has(runId)) {
+      throw new Error("A missão ainda está em execução. Aguarde ou cancele antes de reiniciar.");
+    }
+    if (!isTerminal(state.status)) {
+      throw new Error("A missão ainda não terminou. Use cancelar se quiser interrompê-la.");
+    }
+    if (state.status === "completed") {
+      throw new Error("Esta missão já foi concluída; não há nada para reiniciar.");
+    }
+
+    const provider = this.providerFactory(state.provider, state.model);
+    const controller = new AbortController();
+    this.controllers.set(runId, controller);
+
+    state.retryCount = (state.retryCount ?? 0) + 1;
+    state.lastRetryAt = nowIso();
+    state.status = "running";
+    state.error = undefined;
+    state.finishedAt = undefined;
+    state.finalArtifactId = undefined;
+
+    for (const task of state.tasks) {
+      if (task.status === "done") continue;
+      task.status = "pending";
+      task.attempts = 0;
+      task.error = undefined;
+      task.finishedAt = undefined;
+      task.review = undefined;
+      // task.artifactId é mantido para permitir o reaproveitamento do arquivo.
+    }
+
+    for (const agent of state.agents) {
+      this.setAgent(agent, "idle");
+    }
+
+    const preserved = state.tasks.filter((task) => task.status === "done").length;
+    this.emit(
+      state,
+      "run.retrying",
+      `Missão reiniciada (${state.retryCount}ª tentativa). ${preserved} tarefa(s) aprovada(s) e seus artefatos foram preservados.`,
+      "info",
+    );
+    this.publish(state);
+
+    const execution = this.executeResume(state, provider, controller);
+    this.executions.set(runId, execution);
+    void execution.then(
+      () => this.executions.delete(runId),
+      () => this.executions.delete(runId),
+    );
+
+    return state;
+  }
+
   private publish(state: RunState): void {
     this.refreshStats(state);
 
@@ -353,6 +416,128 @@ export class Hub {
       this.controllers.delete(state.id);
       this.publish(state);
       await this.store.flush(state.id);
+    }
+  }
+
+  private async executeResume(
+    state: RunState,
+    provider: Provider,
+    controller: AbortController,
+  ): Promise<void> {
+    try {
+      this.emit(
+        state,
+        "run.resumed",
+        "Retomando a missão a partir do estado salvo. O trabalho aprovado continua válido.",
+        "info",
+      );
+      this.publish(state);
+
+      if (state.tasks.length === 0) {
+        await this.planPhase(state, provider, controller.signal);
+      } else {
+        await this.recoverArtifacts(state, provider, controller.signal);
+      }
+
+      this.ensureActive(controller.signal);
+
+      if (state.tasks.some((task) => task.status === "failed")) {
+        throw new Error("Uma ou mais tarefas não foram concluídas.");
+      }
+
+      await this.runTaskGraph(state, provider, controller.signal);
+      this.ensureActive(controller.signal);
+
+      if (state.tasks.some((task) => task.status === "failed")) {
+        throw new Error("Uma ou mais tarefas não foram concluídas.");
+      }
+
+      await this.synthesisPhase(state, provider, controller.signal);
+      this.ensureActive(controller.signal);
+      this.completeRun(state);
+    } catch (error) {
+      if (controller.signal.aborted || isAbortError(error)) {
+        if (state.status !== "cancelled") this.markCancelled(state);
+      } else {
+        this.markFailed(state, errorMessage(error));
+      }
+    } finally {
+      this.controllers.delete(state.id);
+      this.publish(state);
+      await this.store.flush(state.id);
+    }
+  }
+
+  /**
+   * Antes de gerar de novo, tenta aproveitar artefatos que já existem em disco.
+   * Isso evita pagar outra geração quando a falha anterior foi de revisão ou de
+   * infraestrutura, e mantém o trabalho já produzido.
+   */
+  private async recoverArtifacts(
+    state: RunState,
+    provider: Provider,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const candidates = state.tasks.filter(
+      (task) => task.status !== "done" && Boolean(task.artifactId),
+    );
+    if (candidates.length === 0) return;
+
+    this.emit(
+      state,
+      "run.recovery.started",
+      `Reavaliando ${candidates.length} artefato(s) já produzido(s) antes de gerar novamente.`,
+      "info",
+    );
+    this.publish(state);
+
+    for (const task of candidates) {
+      this.ensureActive(signal);
+
+      const artifact = state.artifacts.find((candidate) => candidate.id === task.artifactId);
+      if (!artifact) {
+        task.artifactId = undefined;
+        continue;
+      }
+
+      const content = await this.store.readArtifact(state.id, artifact.filename);
+      if (!content) {
+        task.artifactId = undefined;
+        continue;
+      }
+
+      const review = await this.reviewTask(state, task, content, provider, signal);
+      task.review = review;
+
+      if (review.verdict === "approve") {
+        task.status = "done";
+        task.error = undefined;
+        task.finishedAt = nowIso();
+        const worker = this.agent(state, task.role);
+        worker.completedTasks += 1;
+        this.emit(
+          state,
+          "task.recovered",
+          `O artefato existente de "${task.title}" foi reaproveitado e aprovado (${review.score}/100).`,
+          "success",
+          { taskId: task.id, agentId: worker.id },
+        );
+        this.publish(state);
+        continue;
+      }
+
+      task.status = "pending";
+      task.attempts = 1;
+      task.error = undefined;
+      task.finishedAt = undefined;
+      this.emit(
+        state,
+        "task.recovery.revise",
+        `O artefato existente de "${task.title}" precisa de ajustes. A próxima geração continua a partir dele.`,
+        "warn",
+        { taskId: task.id, agentId: this.agent(state, task.role).id },
+      );
+      this.publish(state);
     }
   }
 
@@ -541,7 +726,7 @@ export class Hub {
     signal: AbortSignal,
   ): Promise<void> {
     const worker = this.agent(state, task.role);
-    let feedback: string | undefined;
+    let feedback = task.review?.verdict === "revise" ? task.review.feedback : undefined;
 
     try {
       const dependencies = await this.collectDependencies(state, task);
@@ -1081,6 +1266,7 @@ ${body}`;
 | Status | ${state.status} |
 | Início | ${state.startedAt} |
 | Duração | ${duration} |
+| Reinícios | ${state.retryCount ?? 0} |
 | Provider | ${state.provider} |
 | Modelo | ${state.model} |
 | Concorrência | ${state.concurrency} |

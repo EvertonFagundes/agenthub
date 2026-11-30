@@ -149,6 +149,214 @@ test("tarefas independentes rodam em paralelo respeitando a concorrência", asyn
   assert.equal(maxActiveTasks, 2);
 });
 
+test("retry retoma uma missão falha preservando tarefas aprovadas", async (t) => {
+  let failSecondTask = true;
+  let taskCalls = 0;
+
+  const provider: Provider = {
+    kind: "retry",
+    model: "retry-model",
+    async complete(request: CompletionRequest): Promise<CompletionResult> {
+      const { meta } = request;
+
+      if (meta.kind === "plan") {
+        return {
+          text: JSON.stringify({
+            plan: [
+              {
+                id: "t1",
+                title: "Pesquisa preservada",
+                description: "Primeira tarefa",
+                role: "research",
+                dependsOn: [],
+                acceptanceCriteria: ["ok"],
+              },
+              {
+                id: "t2",
+                title: "Tarefa que falha",
+                description: "Segunda tarefa",
+                role: "writing",
+                dependsOn: [],
+                acceptanceCriteria: ["ok"],
+              },
+            ],
+          }),
+          usage,
+        };
+      }
+
+      if (meta.kind === "review") {
+        return {
+          text: JSON.stringify({ verdict: "approve", score: 91, feedback: "Aprovado." }),
+          usage,
+        };
+      }
+
+      if (meta.kind === "synthesize") {
+        return { text: "# Resultado retomado\n\nConteúdo final.", usage };
+      }
+
+      taskCalls += 1;
+      if (meta.taskId === "t2" && failSecondTask) {
+        throw new Error("falha simulada na segunda tarefa");
+      }
+
+      return {
+        text: `# ${meta.taskTitle}\n\nEntrega de teste com conteúdo suficiente.`,
+        usage,
+      };
+    },
+  };
+
+  const store = await makeStore(t);
+  const hub = new Hub(store, { providerFactory: () => provider });
+  await hub.init();
+
+  const run = await hub.startRun(
+    { goal: "Validar retomada de uma missão que falhou" },
+    { provider: "retry", model: "retry-model", concurrency: 1 },
+  );
+
+  const failed = await hub.waitFor(run.id);
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.tasks.find((task) => task.id === "t1")?.status, "done");
+  assert.equal(failed.tasks.find((task) => task.id === "t2")?.status, "failed");
+  const t1Artifact = failed.artifacts.find((artifact) => artifact.taskId === "t1");
+  assert.ok(t1Artifact);
+  const t1Version = t1Artifact.version;
+  const t1CallsBeforeRetry = taskCalls;
+
+  failSecondTask = false;
+  const resumed = await hub.retry(run.id);
+  assert.equal(resumed.status, "running");
+  assert.equal(resumed.retryCount, 1);
+
+  const final = await hub.waitFor(run.id);
+  assert.equal(final.status, "completed");
+  assert.equal(final.stats.doneTasks, 2);
+  assert.equal(final.retryCount, 1);
+  assert.equal(final.tasks.find((task) => task.id === "t1")?.status, "done");
+  assert.equal(final.tasks.find((task) => task.id === "t2")?.status, "done");
+  assert.equal(final.artifacts.find((artifact) => artifact.taskId === "t1")?.version, t1Version);
+  assert.equal(taskCalls, t1CallsBeforeRetry + 1);
+  assert.ok(final.events.some((event) => event.type === "run.retrying"));
+  assert.ok(final.events.some((event) => event.type === "run.resumed"));
+
+  const persisted = await store.load(run.id);
+  assert.equal(persisted?.status, "completed");
+  assert.equal(persisted?.retryCount, 1);
+});
+
+test("retry reaproveita artefato existente sem gerar a tarefa novamente", async (t) => {
+  let taskCalls = 0;
+  let reviewCalls = 0;
+
+  const provider: Provider = {
+    kind: "recover",
+    model: "recover-model",
+    async complete(request: CompletionRequest): Promise<CompletionResult> {
+      const { meta } = request;
+
+      if (meta.kind === "plan") {
+        return {
+          text: JSON.stringify({
+            plan: [
+              {
+                id: "t1",
+                title: "Pesquisa já produzida",
+                description: "Tarefa única",
+                role: "research",
+                dependsOn: [],
+                acceptanceCriteria: ["ok"],
+              },
+            ],
+          }),
+          usage,
+        };
+      }
+
+      if (meta.kind === "review") {
+        reviewCalls += 1;
+        return {
+          text: JSON.stringify({ verdict: "approve", score: 94, feedback: "Aprovado." }),
+          usage,
+        };
+      }
+
+      if (meta.kind === "synthesize") {
+        return { text: "# Final\n\nConteúdo consolidado.", usage };
+      }
+
+      taskCalls += 1;
+      return { text: "# Pesquisa\n\nConteúdo já produzido e salvo em disco.", usage };
+    },
+  };
+
+  const store = await makeStore(t);
+  const hub = new Hub(store, { providerFactory: () => provider });
+  await hub.init();
+
+  const run = await hub.startRun(
+    { goal: "Validar reaproveitamento de artefato" },
+    { provider: "recover", model: "recover-model", concurrency: 1 },
+  );
+
+  const completed = await hub.waitFor(run.id);
+  assert.equal(completed.status, "completed");
+  assert.equal(taskCalls, 1);
+  assert.equal(reviewCalls, 1);
+
+  const task = completed.tasks[0];
+  assert.ok(task);
+  const artifact = completed.artifacts.find((candidate) => candidate.taskId === task.id);
+  assert.ok(artifact);
+  const artifactVersion = artifact.version;
+
+  completed.status = "failed";
+  completed.error = "falha simulada após a conclusão";
+  completed.finishedAt = new Date().toISOString();
+  completed.finalArtifactId = undefined;
+  task.status = "failed";
+  task.review = {
+    verdict: "revise",
+    score: 40,
+    feedback: "Revisão antiga.",
+    reviewedAt: new Date().toISOString(),
+  };
+  task.finishedAt = undefined;
+  await store.save(completed);
+
+  const resumed = await hub.retry(run.id);
+  assert.equal(resumed.status, "running");
+  assert.equal(resumed.retryCount, 1);
+
+  const final = await hub.waitFor(run.id);
+  assert.equal(final.status, "completed");
+  assert.equal(taskCalls, 1);
+  assert.equal(reviewCalls, 2);
+  assert.equal(final.tasks[0]?.status, "done");
+  assert.equal(final.tasks[0]?.review?.verdict, "approve");
+  assert.equal(final.artifacts.find((candidate) => candidate.taskId === task.id)?.version, artifactVersion);
+  assert.ok(final.events.some((event) => event.type === "task.recovered"));
+});
+
+test("retry recusa missão concluída e missão em execução", async (t) => {
+  const store = await makeStore(t);
+  const hub = new Hub(store, {
+    providerFactory: () => new MockProvider({ delayMs: 0 }),
+  });
+  await hub.init();
+
+  const run = await hub.startRun(
+    { goal: "Validar regras de reinício" },
+    { provider: "mock", model: "simulação", concurrency: 1 },
+  );
+  const completed = await hub.waitFor(run.id);
+  assert.equal(completed.status, "completed");
+
+  await assert.rejects(hub.retry(run.id), /já foi concluída/);
+});
+
 test("cancelamento interrompe a missão e preserva o estado", async (t) => {
   const provider: Provider = {
     kind: "slow",

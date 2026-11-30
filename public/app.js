@@ -611,6 +611,8 @@ function renderMission(state) {
 
   const terminal = isTerminal(state.status);
   $("#cancel-btn").classList.toggle("hidden", terminal);
+  const canRetry = state.status === "failed" || state.status === "cancelled";
+  $("#retry-btn")?.classList.toggle("hidden", !canRetry);
 
   const final = state.artifacts.find((artifact) => artifact.id === state.finalArtifactId);
   $("#open-final-btn").classList.toggle("hidden", !final);
@@ -1080,6 +1082,36 @@ async function cancelMission() {
   }
 }
 
+async function retryMission() {
+  if (!app.run) return;
+  if (app.run.status !== "failed" && app.run.status !== "cancelled") return;
+
+  const confirmed = window.confirm(
+    "Reiniciar esta missão?\n\nAs tarefas aprovadas e os artefatos já produzidos serão preservados. O que falhou volta para a fila.",
+  );
+  if (!confirmed) return;
+
+  const button = $("#retry-btn");
+  if (button) button.disabled = true;
+
+  try {
+    const response = await fetch(
+      `/api/runs/${encodeURIComponent(app.run.id)}/retry`,
+      { method: "POST" },
+    );
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error ?? "não foi possível reiniciar");
+
+    handleRunState(data.run);
+    connectEvents(data.run.id);
+    toast("Missão reiniciada. O trabalho aprovado foi preservado.", "success");
+  } catch (error) {
+    toast(error instanceof Error ? error.message : "Erro ao reiniciar a missão.", "error");
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
 function syncProviderFields() {
   const provider = $("#provider")?.value ?? "mock";
   $("#model-field")?.classList.toggle("hidden", provider !== "openai");
@@ -1173,6 +1205,7 @@ function bindEvents() {
   });
 
   $("#cancel-btn")?.addEventListener("click", () => void cancelMission());
+  $("#retry-btn")?.addEventListener("click", () => void retryMission());
 
   $("#open-final-btn")?.addEventListener("click", () => {
     if (!app.run) return;

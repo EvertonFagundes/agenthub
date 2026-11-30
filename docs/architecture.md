@@ -157,7 +157,7 @@ Cada missão vive em:
 - A escrita usa arquivo temporário + `rename`, com fila por missão, para evitar JSON truncado.
 - Nomes de arquivo e ids são validados contra travessia de diretório.
 - Não há banco de dados. Para apagar uma missão, basta remover a pasta.
-- Missões em andamento não são retomadas após reiniciar o servidor: são marcadas como interrompidas, mas os artefatos já gerados permanecem.
+- Missões em andamento não são retomadas automaticamente após reiniciar o servidor: são marcadas como interrompidas, mas os artefatos já gerados permanecem e a missão pode ser reiniciada manualmente.
 
 ## API HTTP e tempo real
 
@@ -170,6 +170,20 @@ Cada missão vive em:
 | `GET` | `/api/runs/:id/events` | Stream SSE com o estado a cada transição. |
 | `GET` | `/api/runs/:id/artifacts/:artifactId` | Conteúdo do artefato; `?download=1` força download. |
 | `POST` | `/api/runs/:id/cancel` | Cancela a missão. |
+| `POST` | `/api/runs/:id/retry` | Reinicia uma missão falha ou cancelada preservando o trabalho aprovado. |
+
+### Retomada
+
+Uma missão `failed` ou `cancelled` pode ser reiniciada pelo botão **Reiniciar missão** no dashboard ou por `POST /api/runs/:id/retry`.
+
+1. tarefas `done` e seus artefatos são mantidas;
+2. tarefas incompletas voltam para `pending`;
+3. se uma tarefa incompleta já tem artefato em disco, Vega reavalia esse artefato antes de gerar de novo;
+4. se a reavaliação aprovar, a tarefa vira `done` sem consumir uma nova geração;
+5. se pedir ajustes, a próxima geração continua com o feedback recebido;
+6. o DAG, a revisão e a síntese seguem normalmente a partir do estado retomado.
+
+O contador `retryCount` e o evento `run.retrying` registram cada reinício. Missões concluídas não podem ser reiniciadas.
 
 O dashboard abre uma conexão SSE e redesenha pipeline, agentes, Kanban, timeline e artefatos. Se a conexão cair, o `EventSource` tenta reconectar; ao abrir uma missão terminal, o cliente busca o estado uma vez e fecha o stream.
 
@@ -230,6 +244,6 @@ O guia do provider OpenCode está em [opencode.md](opencode.md).
 2. Ajuste os prompts e o scheduler se o papel não for um worker.
 3. Atualize o dashboard (`ROLE_LABELS`, `ROLE_COLORS`) e os testes.
 
-### Retomada de missões
+### Retomada automática
 
-O ponto de entrada seria `Hub.init`: hoje uma missão não terminal vira `failed`. Uma retomada precisaria reconstruir tarefas em andamento, reabrir dependências e decidir o que fazer com artefatos parciais. Isso exige uma política explícita de idempotência por etapa.
+A retomada manual já existe: `Hub.retry` preserva tarefas aprovadas, reavalia artefatos existentes e devolve tarefas incompletas à fila. O próximo passo é tornar isso automático no `Hub.init`, para que uma missão interrompida por reinício do servidor volte sozinha sem intervenção. Isso exige decidir como tratar tarefas que estavam em execução no momento da queda e garantir idempotência por etapa.

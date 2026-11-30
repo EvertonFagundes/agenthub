@@ -264,6 +264,10 @@ O processo do OpenCode herda o ambiente do servidor da AgentHub, incluindo chave
 - A AgentHub não impõe orçamento. O custo é o do modelo configurado no OpenCode.
 - O dashboard mostra o estado por tarefa, não o streaming token a token.
 
+### Reiniciar sem perder trabalho
+
+Se uma missão falhar ou for cancelada, use **Reiniciar missão** no dashboard ou `POST /api/runs/:id/retry`. Tarefas já aprovadas e seus artefatos são preservados. Se uma tarefa incompleta tiver artefato salvo em disco, a Vega o reavalia antes de gerar de novo; quando ele é aprovado, nenhuma nova chamada ao OpenCode é feita para aquela tarefa. Isso é útil em pesquisas longas que falharam apenas na revisão.
+
 ## Solução de problemas
 
 | Sintoma | Causa provável | O que fazer |

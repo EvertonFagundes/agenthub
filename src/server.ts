@@ -286,6 +286,19 @@ async function handleRequest(
       return;
     }
 
+    if (method === "POST" && rest === "retry") {
+      try {
+        const retried = await hub.retry(runId);
+        sendJson(res, 200, { run: retried });
+      } catch (error) {
+        throw new HttpError(
+          409,
+          error instanceof Error ? error.message : "Não foi possível reiniciar a missão.",
+        );
+      }
+      return;
+    }
+
     if (method === "GET" && rest === "events") {
       res.writeHead(200, {
         ...securityHeaders(),

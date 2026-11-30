@@ -139,6 +139,8 @@ export interface RunState {
   concurrency: number;
   startedAt: string;
   finishedAt?: string;
+  retryCount?: number;
+  lastRetryAt?: string;
   tasks: TaskState[];
   agents: AgentInfo[];
   events: RunEvent[];
