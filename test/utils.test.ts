@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cleanMarkdown, extractJson, formatDuration, safeFilePart } from "../src/utils.js";
+import { cleanMarkdown, extractJson, formatDuration, safeFilePart, truncateWithNotice } from "../src/utils.js";
 
 test("extractJson lê JSON puro", () => {
   const parsed = extractJson<{ ok: boolean }>('{"ok":true}');
@@ -36,4 +36,15 @@ test("formatDuration é legível", () => {
   assert.equal(formatDuration(450), "450 ms");
   assert.match(formatDuration(12_400), /12\.4 s/);
   assert.match(formatDuration(65_000), /1m 5s/);
+});
+
+test("truncateWithNotice preserva textos curtos e avisa quando corta", () => {
+  assert.equal(truncateWithNotice("texto curto", 100), "texto curto");
+
+  const long = "a".repeat(500);
+  const result = truncateWithNotice(long, 200, "Artefato");
+  assert.ok(result.length <= 200);
+  assert.match(result, /Artefato truncado pelo AgentHub/);
+  assert.match(result, /500 caracteres/);
+  assert.match(result, /não trate o corte como ausência/);
 });

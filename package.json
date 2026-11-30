@@ -18,7 +18,7 @@
     "mission": "tsx src/cli.ts run",
     "serve": "tsx src/cli.ts serve",
     "list": "tsx src/cli.ts list",
-    "test": "tsx --test test/utils.test.ts test/plan.test.ts test/hub.test.ts test/openai.test.ts test/opencode.test.ts",
+    "test": "tsx --test test/utils.test.ts test/plan.test.ts test/prompts.test.ts test/hub.test.ts test/openai.test.ts test/opencode.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "keywords": [

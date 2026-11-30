@@ -36,6 +36,27 @@ export function truncate(text: string, maxChars: number): string {
   return `${cut.trimEnd()}…`;
 }
 
+/**
+ * Corta um texto para caber no orçamento de um prompt, mas deixa explícito
+ * para o modelo que o conteúdo original continua maior. Sem esse aviso, um
+ * revisor pode interpretar o corte como se o artefato estivesse incompleto.
+ */
+export function truncateWithNotice(
+  text: string,
+  maxChars: number,
+  label = "conteúdo",
+): string {
+  if (text.length <= maxChars) return text;
+
+  const notice =
+    `\n\n> [${label} truncado pelo AgentHub: o original tem ` +
+    `${text.length.toLocaleString("pt-BR")} caracteres e apenas os primeiros ` +
+    `${maxChars.toLocaleString("pt-BR")} foram incluídos. ` +
+    "Avalie somente o trecho visível e não trate o corte como ausência de conteúdo.]";
+  const budget = Math.max(1, maxChars - notice.length);
+  return `${truncate(text, budget).trimEnd()}${notice}`;
+}
+
 export function wordCount(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;
 }

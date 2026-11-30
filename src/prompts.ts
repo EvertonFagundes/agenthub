@@ -1,7 +1,7 @@
 import { AGENT_PROFILES } from "./agents.js";
 import type { Briefing, Role, TaskDefinition } from "./types.js";
 import { ROLE_DESCRIPTIONS, ROLE_LABELS, WORKER_ROLES } from "./types.js";
-import { truncate } from "./utils.js";
+import { truncateWithNotice } from "./utils.js";
 
 export interface PromptPair {
   system: string;
@@ -12,6 +12,15 @@ export interface DependencyArtifact {
   title: string;
   content: string;
 }
+
+/** Limites generosos: artefatos longos não devem ser reprovados por corte. */
+export const PROMPT_LIMITS = {
+  reviewArtifact: 60_000,
+  dependency: 60_000,
+  dependencyTotal: 120_000,
+  synthesisSection: 60_000,
+  synthesisTotal: 240_000,
+} as const;
 
 function briefingBlock(briefing: Briefing): string {
   const lines: string[] = [`Objetivo: ${briefing.goal}`];
@@ -93,15 +102,20 @@ Princípios:
 - Explique o raciocínio por trás das decisões, sem encher linguiça.
 - Separe explicitamente fatos de suposições. Nunca invente estatísticas, fontes ou dados de mercado.
 - Respeite as restrições e os critérios de aceite.
+- Se um artefato de dependência vier marcado como truncado, use apenas o trecho disponível e registre a limitação; não invente o restante.
 - Não use cercas de código em volta do documento inteiro.
 - Não fale sobre "o prompt" nem sobre ser uma IA. Escreva como um especialista entregando trabalho.`;
 
+  const dependencyBudget = Math.min(
+    PROMPT_LIMITS.dependency,
+    Math.floor(PROMPT_LIMITS.dependencyTotal / Math.max(1, dependencies.length)),
+  );
   const dependenciesBlock =
     dependencies.length > 0
       ? dependencies
           .map(
             (dependency, index) =>
-              `### Artefato ${index + 1}: ${dependency.title}\n\n${truncate(dependency.content, 5000)}`,
+              `### Artefato ${index + 1}: ${dependency.title}\n\n${truncateWithNotice(dependency.content, dependencyBudget, "Artefato de dependência")}`,
           )
           .join("\n\n")
       : "Nenhuma dependência. Esta é uma tarefa inicial.";
@@ -138,11 +152,13 @@ export function reviewMessages(
 
 Sua função é avaliar um artefato contra os critérios de aceite da tarefa, o briefing e o padrão editorial do time. Você é rigoroso, mas justo: aprova o que está bom e pede revisão apenas quando existe uma lacuna concreta que impede o trabalho de seguir.
 
+Se o artefato contiver um aviso de truncamento, avalie somente o trecho visível e registre isso no feedback. Nunca reprove uma entrega apenas porque o texto termina em um marcador de corte: o conteúdo pode existir no original.
+
 Retorne APENAS JSON válido, sem cercas de código:
 {
   "verdict": "approve" ou "revise",
   "score": número de 0 a 100,
-  "feedback": "Se aprovado, o que foi atendido e uma melhoria opcional. Se revise, instruções específicas e acionáveis."
+  "feedback": "Se aprovado, o que foi atendido e uma melhoria opcional. Se revise, instruções específicas e acionáveis, com no máximo 700 caracteres."
 }
 
 Aprove quando o artefato atende aos critérios essenciais e pode entrar no entregável final. Peça revisão quando faltar clareza, especificidade, consistência com o briefing ou um critério obrigatório.`;
@@ -159,7 +175,7 @@ Critérios de aceite:
 ${task.acceptanceCriteria.map((criterion) => `- ${criterion}`).join("\n")}
 
 ## Artefato para revisão
-${truncate(artifact, 12000)}
+${truncateWithNotice(artifact, PROMPT_LIMITS.reviewArtifact, "Artefato para revisão")}
 
 Avalie agora e retorne somente o JSON.`,
   };
@@ -181,14 +197,19 @@ Diretrizes:
 - Preserve o que é específico e acionável; corte o que for genérico.
 - Inclua riscos, critérios de sucesso e próximos passos.
 - Não invente novos fatos que não estejam nos artefatos.
+- Se um material vier marcado como truncado, consolide apenas o trecho disponível e não invente o restante.
 - Responda no idioma do briefing.
 - Não use cercas de código em volta do documento inteiro.
 - Não mencione "artefatos" ou "prompts" no corpo; escreva como um documento final.`;
 
+  const sectionBudget = Math.min(
+    PROMPT_LIMITS.synthesisSection,
+    Math.floor(PROMPT_LIMITS.synthesisTotal / Math.max(1, sections.length)),
+  );
   const sectionsBlock = sections
     .map(
       (section, index) =>
-        `## Material ${index + 1} — ${section.title} (${ROLE_LABELS[section.role]})\n\n${truncate(section.content, 6000)}`,
+        `## Material ${index + 1} — ${section.title} (${ROLE_LABELS[section.role]})\n\n${truncateWithNotice(section.content, sectionBudget, "Material aprovado")}`,
     )
     .join("\n\n---\n\n");
 

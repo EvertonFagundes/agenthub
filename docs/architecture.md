@@ -104,6 +104,8 @@ O especialista recebe:
 
 A entrega é limpa (remove cercas de Markdown que envolvem o documento inteiro) e salva em `artifacts/<task>.md` antes da revisão. O artefato tem versão incrementada a cada tentativa.
 
+Os prompts têm orçamento de contexto: a revisão recebe até 60.000 caracteres por artefato; dependências recebem até 60.000 por artefato e 120.000 no total; a síntese recebe até 60.000 por material e 240.000 no total. Quando um texto excede o orçamento, o prompt inclui um marcador explícito de truncamento para o modelo não confundir o corte com ausência de conteúdo.
+
 ### 5. Revisão
 
 O papel **Vega** compara o artefato com o briefing e os critérios de aceite. A resposta deve ser JSON:
