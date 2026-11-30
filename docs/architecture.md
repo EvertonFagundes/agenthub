@@ -1,0 +1,233 @@
+# Arquitetura e ciclo de vida
+
+Este documento explica como a AgentHub transforma um briefing em um entregável final: quais são as peças, como o trabalho é dividido, como o estado é persistido e onde ficam os pontos de extensão.
+
+## Visão geral
+
+A AgentHub é uma aplicação **local-first**. O dashboard é um cliente; toda a orquestração acontece no processo Node.js. Não há banco de dados, fila externa ou serviço de nuvem obrigatório.
+
+```mermaid
+flowchart LR
+    U[Pessoa] --> D[Dashboard<br/>HTML/CSS/JS]
+    D <-->|HTTP + SSE| S[server.ts]
+    S --> H[Hub<br/>engine.ts]
+    H --> P[Provider]
+    P --> M[mock]
+    P --> O[OpenAI / compatível]
+    P --> C[OpenCode CLI]
+    H --> R[RunStore]
+    R --> F[.agenthub/runs/&lt;id&gt;/]
+```
+
+O fluxo principal é:
+
+1. o briefing entra pela CLI ou pela API;
+2. o planejador cria um DAG de tarefas;
+3. o scheduler libera tarefas quando as dependências são aprovadas;
+4. cada entrega é revisada e pode voltar para correção;
+5. o sintetizador consolida apenas o que foi aprovado;
+6. o dashboard recebe cada transição por SSE.
+
+## Componentes
+
+| Componente | Arquivo | Responsabilidade |
+| --- | --- | --- |
+| CLI | `src/cli.ts` | Comandos `demo`, `run`, `serve` e `list`; abre o dashboard e acompanha a missão no terminal. |
+| Servidor HTTP | `src/server.ts` | API REST, stream SSE, arquivos estáticos, cabeçalhos de segurança e download de artefatos. |
+| Orquestrador | `src/engine.ts` | Máquina de estados da missão, scheduler do DAG, revisão, cancelamento, eventos e síntese. |
+| Planejamento | `src/plan.ts` | Plano de contingência e validação/normalização do DAG devolvido pelo planejador. |
+| Prompts | `src/prompts.ts` | Contratos de prompt para planejar, executar, revisar e sintetizar. |
+| Elenco | `src/agents.ts` | Personas, papéis, cores e status dos oito agentes. |
+| Providers | `src/providers/` | Adaptadores para simulação, APIs compatíveis com OpenAI e agentes do OpenCode. |
+| Persistência | `src/store.ts` | `state.json` e artefatos Markdown em disco, com escrita serializada e atômica. |
+| Dashboard | `public/` | Interface em HTML/CSS/JavaScript puro, sem framework. |
+| Configuração | `src/config.ts` | Variáveis de ambiente, porta, concorrência e diretório de dados. |
+
+## Ciclo de uma missão
+
+### 1. Criação
+
+O briefing é normalizado e validado: objetivo obrigatório (3 a 4.000 caracteres), contexto opcional, restrições, entregáveis e critérios de sucesso. A missão nasce no estado `planning` e recebe um `runId`.
+
+### 2. Planejamento
+
+O papel **Atlas** recebe o briefing completo e deve devolver um JSON com 5 a 7 tarefas. Cada tarefa tem:
+
+- `id` curto e único;
+- `title` e `description`;
+- `role` entre `research`, `analysis`, `writing`, `build` e `design`;
+- `dependsOn` com ids de outras tarefas;
+- `acceptanceCriteria` objetivos.
+
+O plano passa por `normalizePlan` antes de rodar:
+
+- ids duplicados são corrigidos;
+- referências inexistentes e auto-dependências são removidas;
+- papéis desconhecidos viram `analysis`;
+- ciclos são rejeitados;
+- o plano é limitado a 8 tarefas.
+
+Se o formato for inválido, Atlas tenta mais uma vez. Se continuar inválido, a AgentHub usa um plano de contingência local. Falhas de comunicação com o provider não acionam o plano de contingência: a missão falha explicitamente.
+
+### 3. Scheduler do DAG
+
+O scheduler percorre as tarefas pendentes e libera uma tarefa quando:
+
+1. todas as dependências estão `done` (aprovadas, não apenas executadas);
+2. o papel da tarefa não está ocupado;
+3. o limite de concorrência foi respeitado.
+
+Cada papel executa uma tarefa por vez, mas papéis diferentes trabalham em paralelo. Se uma dependência falhar, as tarefas que dependem dela são marcadas como `failed` e a missão não publica um entregável incompleto.
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending
+    pending --> running: dependências aprovadas + papel livre
+    running --> reviewing: artefato salvo
+    reviewing --> done: verdict = approve
+    reviewing --> revising: verdict = revise
+    revising --> running: feedback incorporado
+    reviewing --> failed: 3 tentativas sem aprovação
+    running --> failed: erro do provider ou cancelamento
+    done --> [*]
+    failed --> [*]
+```
+
+### 4. Execução
+
+O especialista recebe:
+
+- o briefing compartilhado;
+- sua tarefa, papel e critérios de aceite;
+- os artefatos das tarefas anteriores (limitados para caber no contexto);
+- o feedback da revisão anterior, quando está refazendo.
+
+A entrega é limpa (remove cercas de Markdown que envolvem o documento inteiro) e salva em `artifacts/<task>.md` antes da revisão. O artefato tem versão incrementada a cada tentativa.
+
+### 5. Revisão
+
+O papel **Vega** compara o artefato com o briefing e os critérios de aceite. A resposta deve ser JSON:
+
+```json
+{
+  "verdict": "approve",
+  "score": 91,
+  "feedback": "Critérios atendidos. Melhoria opcional: ..."
+}
+```
+
+- `approve`: a tarefa vira `done` e pode liberar dependentes.
+- `revise`: o especialista recebe o feedback e tenta novamente.
+- O limite é de **3 tentativas**. Se não houver aprovação, a tarefa falha.
+- Se o revisor ficar indisponível após as tentativas, a tarefa segue com aprovação condicional e um aviso explícito no relatório.
+
+### 6. Síntese
+
+O papel **Orion** recebe apenas os artefatos aprovados e produz `final.md`: resumo executivo, seções organizadas por tema, riscos, critérios de sucesso e próximos passos. Também é gerado `report.md` com tarefas, notas, tentativas, tokens e artefatos.
+
+Se a chamada de síntese falhar, a AgentHub monta um documento local concatenando as entregas aprovadas, com um aviso de que a consolidação foi local.
+
+### 7. Encerramento
+
+A missão termina como:
+
+- `completed`: todas as tarefas aprovadas e o entregável publicado;
+- `failed`: erro de provider, dependência bloqueada ou revisão esgotada;
+- `cancelled`: interrupção pelo usuário; o que já foi produzido permanece em disco.
+
+## Persistência
+
+Cada missão vive em:
+
+```text
+.agenthub/
+└── runs/
+    └── <runId>/
+        ├── state.json
+        └── artifacts/
+            ├── t1.md
+            ├── t2.md
+            ├── final.md
+            └── report.md
+```
+
+- `state.json` guarda briefing, status, tarefas, agentes, eventos, artefatos e estatísticas.
+- A escrita usa arquivo temporário + `rename`, com fila por missão, para evitar JSON truncado.
+- Nomes de arquivo e ids são validados contra travessia de diretório.
+- Não há banco de dados. Para apagar uma missão, basta remover a pasta.
+- Missões em andamento não são retomadas após reiniciar o servidor: são marcadas como interrompidas, mas os artefatos já gerados permanecem.
+
+## API HTTP e tempo real
+
+| Método | Rota | Função |
+| --- | --- | --- |
+| `GET` | `/api/health` | Status, providers disponíveis e defaults. |
+| `GET` | `/api/runs` | Histórico resumido. |
+| `POST` | `/api/runs` | Cria uma missão ou a demonstração (`{"demo":true}`). |
+| `GET` | `/api/runs/:id` | Estado completo. |
+| `GET` | `/api/runs/:id/events` | Stream SSE com o estado a cada transição. |
+| `GET` | `/api/runs/:id/artifacts/:artifactId` | Conteúdo do artefato; `?download=1` força download. |
+| `POST` | `/api/runs/:id/cancel` | Cancela a missão. |
+
+O dashboard abre uma conexão SSE e redesenha pipeline, agentes, Kanban, timeline e artefatos. Se a conexão cair, o `EventSource` tenta reconectar; ao abrir uma missão terminal, o cliente busca o estado uma vez e fecha o stream.
+
+## Providers
+
+A interface `Provider` tem um único método:
+
+```ts
+interface Provider {
+  readonly kind: string;
+  readonly model: string;
+  complete(request: CompletionRequest): Promise<CompletionResult>;
+}
+```
+
+| Provider | Como funciona | Ferramentas |
+| --- | --- | --- |
+| `mock` | Simulação determinística, sem rede. | Não. |
+| `openai` | `POST /chat/completions` em qualquer endpoint compatível. | Não. |
+| `opencode` | Executa `opencode run --agent` e lê eventos NDJSON. | Depende do agente. |
+
+O `CompletionResult` carrega texto e tokens de entrada/saída. Quando o provider não informa tokens, a AgentHub estima por caracteres. Tarefas usam até 3 tentativas de comunicação; revisão e planejamento têm políticas próprias.
+
+O guia do provider OpenCode está em [opencode.md](opencode.md).
+
+## Segurança e limites
+
+- O servidor escuta em `127.0.0.1` por padrão e não envia telemetria.
+- O dashboard não tem autenticação; não exponha a porta na internet.
+- Headers incluem CSP, `X-Frame-Options`, `nosniff` e `Referrer-Policy`.
+- O corpo de requisições é limitado a 1 MB; artefatos e ids são validados.
+- O renderer Markdown escapa HTML antes de formatar; ainda assim, conteúdo de LLM é **não confiável** e deve ser revisado.
+- `mock` e `openai` são somente texto: não executam shell, não editam arquivos e não navegam.
+- O provider `opencode` pode dar aos agentes as ferramentas que eles já têm. A AgentHub **não impõe** permissões; use agentes somente leitura ou worktrees isolados.
+- Não há controle de custo por missão. Acompanhe tokens no dashboard e no relatório.
+
+## Decisões de projeto
+
+- **Sem framework no frontend.** O dashboard é HTML/CSS/JS puro e o renderer é pequeno e auditável.
+- **Sem banco de dados.** Uma pasta por missão é fácil de inspecionar, versionar e apagar.
+- **Estado explícito.** Toda tarefa e toda missão têm estados nomeados; não há progresso implícito.
+- **Local-first.** O caminho padrão funciona offline com `mock`.
+- **Texto por padrão.** Ferramentas são uma opção consciente do provider `opencode`, não o comportamento padrão.
+
+## Como estender
+
+### Novo provider
+
+1. Implemente `Provider` em `src/providers/<nome>.ts`.
+2. Registre o kind e as opções em `src/providers/index.ts`.
+3. Inclua o provider em `providerAvailability` e na validação do servidor.
+4. Adicione testes de parsing, erros e cancelamento.
+5. Documente variáveis de ambiente e limites.
+
+### Novo papel
+
+1. Adicione o papel em `src/types.ts` e no elenco em `src/agents.ts`.
+2. Ajuste os prompts e o scheduler se o papel não for um worker.
+3. Atualize o dashboard (`ROLE_LABELS`, `ROLE_COLORS`) e os testes.
+
+### Retomada de missões
+
+O ponto de entrada seria `Hub.init`: hoje uma missão não terminal vira `failed`. Uma retomada precisaria reconstruir tarefas em andamento, reabrir dependências e decidir o que fazer com artefatos parciais. Isso exige uma política explícita de idempotência por etapa.

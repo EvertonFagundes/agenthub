@@ -44,6 +44,12 @@ Todo artefato abre no dashboard com Markdown renderizado e pode ser baixado:
 
 ![Entregável final aberto no dashboard](docs/modal.png)
 
+## Documentação
+
+- [Arquitetura e ciclo de vida](docs/architecture.md) — componentes, DAG, scheduler, revisão, persistência e API.
+- [Conectar agentes do OpenCode](docs/opencode.md) — configuração, permissões, templates, custos e solução de problemas.
+- [Agentes de exemplo para OpenCode](examples/opencode/agents) — oito perfis `primary` somente leitura, um por papel.
+
 ## Como funciona
 
 ```mermaid
@@ -141,7 +147,7 @@ npm run mission -- "Plano de conteúdo para 30 dias" --provider openai --model q
 
 ### Seus agentes do OpenCode
 
-O provider `opencode` executa uma chamada do CLI para cada etapa e usa os agentes, modelos, permissões, skills e MCP que você já configurou no OpenCode. O AgentHub continua responsável pelo plano, pelas dependências, pela revisão e pela síntese.
+O provider `opencode` executa uma chamada do CLI para cada etapa e usa os agentes, modelos, permissões, skills e MCP que você já configurou no OpenCode. O AgentHub continua responsável pelo plano, pelas dependências, pela revisão e pela síntese. O guia completo está em [docs/opencode.md](docs/opencode.md).
 
 Pré-requisitos:
 
@@ -184,6 +190,8 @@ Você é um pesquisador. Produza notas estruturadas, com fatos, suposições e l
 
 Salve em `.opencode/agents/agenthub-pesquisa.md` (o id vira `agenthub-pesquisa`) ou em `~/.config/opencode/agents/`. Use o id no mapa `AGENTHUB_OPENCODE_AGENTS`.
 
+Há oito agentes prontos, um por papel, em [`examples/opencode/agents`](examples/opencode/agents); copie para `.opencode/agents/` e use os ids `agenthub-atlas`, `agenthub-nova` etc.
+
 O adaptador orienta o agente a não usar ferramentas por padrão, mas **quem garante isso são as permissões do agente**, não o prompt. Se você habilitar `AGENTHUB_OPENCODE_ALLOW_TOOLS=true`, tarefas paralelas podem disputar o mesmo diretório: rode em um worktree separado ou use `AGENTHUB_OPENCODE_CWD` para isolar o trabalho.
 
 ### Variáveis de ambiente
@@ -192,7 +200,7 @@ O adaptador orienta o agente a não usar ferramentas por padrão, mas **quem gar
 | --- | --- | --- |
 | `OPENAI_API_KEY` | — | Chave do provider compatível |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Base da API compatível |
-| `AGENTHUB_PROVIDER` | `mock` | `mock` ou `openai` |
+| `AGENTHUB_PROVIDER` | `mock` | `mock`, `openai` ou `opencode` |
 | `AGENTHUB_MODEL` | `gpt-4.1-mini` | Modelo usado pelos agentes |
 | `AGENTHUB_CONCURRENCY` | `3` | Tarefas simultâneas (1–6) |
 | `AGENTHUB_PORT` | `4317` | Porta do dashboard |
@@ -284,7 +292,7 @@ src/
 ├── server.ts       # HTTP, SSE, API e arquivos estáticos
 ├── engine.ts       # orquestração, DAG, revisão, cancelamento e persistência
 ├── plan.ts         # plano de contingência e validação/normalização do DAG
-├── prompts.ts      # contratos de prompt dos quatro papéis
+├── prompts.ts      # contratos de prompt de cada papel
 ├── agents.ts       # elenco, papéis e identidade visual
 ├── providers/
 │   ├── mock.ts     # simulação determinística, sem API
@@ -309,6 +317,16 @@ test/
 ├── openai.test.ts  # provider compatível com OpenAI
 ├── opencode.test.ts # parser NDJSON, mapeamento e spawn do CLI
 └── hub.test.ts     # missão completa, paralelismo e cancelamento
+
+docs/
+├── architecture.md # arquitetura, ciclo de vida, dados e API
+├── opencode.md     # guia detalhado da integração com OpenCode
+├── dashboard.png
+└── modal.png
+
+examples/
+└── opencode/
+    └── agents/     # oito agentes primary somente leitura
 ```
 
 Decisões de projeto:
