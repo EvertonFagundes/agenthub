@@ -1,0 +1,38 @@
+{
+  "name": "agenthub",
+  "version": "0.1.0",
+  "description": "Central de trabalho local para equipes de agentes de IA: um objetivo, um plano, vários especialistas.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20.3"
+  },
+  "bin": {
+    "agenthub": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/cli.js serve",
+    "dev": "tsx src/cli.ts",
+    "demo": "tsx src/cli.ts demo",
+    "mission": "tsx src/cli.ts run",
+    "serve": "tsx src/cli.ts serve",
+    "list": "tsx src/cli.ts list",
+    "test": "tsx --test test/utils.test.ts test/plan.test.ts test/hub.test.ts test/openai.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "keywords": [
+    "ai-agents",
+    "multi-agent",
+    "orchestration",
+    "mission-control",
+    "llm",
+    "openai"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  }
+}

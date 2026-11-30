@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AgentHub — Central de trabalho multiagente</title>
+    <meta
+      name="description"
+      content="Um objetivo, um plano, vários especialistas. Central de trabalho local para equipes de agentes de IA."
+    />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div class="background-grid" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <a class="brand" href="/" data-nav="home" aria-label="AgentHub — início">
+        <span class="logo-mark" aria-hidden="true"><span class="logo-core"></span></span>
+        <span class="brand-text">
+          <strong>AgentHub</strong>
+          <small>central de trabalho multiagente</small>
+        </span>
+      </a>
+
+      <div class="topbar-meta">
+        <span id="conn-pill" class="pill pill-idle">
+          <span class="dot"></span>
+          <span class="pill-label">conectando</span>
+        </span>
+        <span id="run-provider" class="pill pill-subtle hidden"></span>
+        <button id="new-mission-btn" class="button button-primary button-small" type="button">
+          <span class="plus" aria-hidden="true">+</span> Nova missão
+        </button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="sidebar">
+        <section class="panel briefing-panel">
+          <div class="panel-heading">
+            <span class="eyebrow">Briefing</span>
+            <h2>Nova missão</h2>
+            <p class="panel-subtitle">
+              Defina o resultado. O time decide como chegar lá.
+            </p>
+          </div>
+
+          <form id="mission-form" class="mission-form" novalidate>
+            <label class="field">
+              <span class="field-label">Objetivo <em>obrigatório</em></span>
+              <textarea
+                id="goal"
+                name="goal"
+                rows="4"
+                maxlength="4000"
+                placeholder="Ex.: Criar o plano de lançamento de um app de finanças pessoais, do posicionamento à primeira semana no ar."
+                required
+              ></textarea>
+            </label>
+
+            <label class="field">
+              <span class="field-label">Contexto <em>opcional</em></span>
+              <textarea
+                id="context"
+                name="context"
+                rows="2"
+                maxlength="8000"
+                placeholder="Público, restrições, prazo, tom de voz…"
+              ></textarea>
+            </label>
+
+            <div class="field-row">
+              <label class="field">
+                <span class="field-label">Provider</span>
+                <select id="provider" name="provider">
+                  <option value="mock">Simulação local</option>
+                  <option value="openai">OpenAI / compatível</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span class="field-label">Paralelismo</span>
+                <select id="concurrency" name="concurrency">
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="3" selected>3</option>
+                  <option value="4">4</option>
+                  <option value="5">5</option>
+                  <option value="6">6</option>
+                </select>
+              </label>
+            </div>
+
+            <label class="field hidden" id="model-field">
+              <span class="field-label">Modelo</span>
+              <input id="model" name="model" type="text" placeholder="gpt-4.1-mini" />
+            </label>
+
+            <button id="start-btn" class="button button-primary button-block" type="submit">
+              Iniciar missão
+            </button>
+            <button id="demo-btn" class="button button-ghost button-block" type="button">
+              Executar demonstração
+            </button>
+
+            <p id="form-hint" class="form-hint">
+              O modo simulação funciona sem chave de API e mostra todo o fluxo.
+            </p>
+          </form>
+        </section>
+
+        <section class="panel history-panel">
+          <div class="panel-heading panel-heading-inline">
+            <div>
+              <span class="eyebrow">Memória</span>
+              <h2>Missões</h2>
+            </div>
+            <button id="refresh-runs-btn" class="icon-button" type="button" aria-label="Atualizar missões" title="Atualizar">
+              ↻
+            </button>
+          </div>
+          <div id="run-list" class="run-list">
+            <p class="muted small">Carregando missões…</p>
+          </div>
+        </section>
+      </aside>
+
+      <main class="workspace" id="workspace">
+        <section id="empty-state" class="empty-state">
+          <div class="empty-hero">
+            <span class="eyebrow">Mission control</span>
+            <h1>Um objetivo.<br /><span class="gradient-text">Um time inteiro.</span></h1>
+            <p class="hero-copy">
+              Descreva o resultado que você precisa. A AgentHub monta o plano, coloca
+              especialistas para trabalhar em paralelo, revisa cada entrega e consolida
+              tudo em um documento final.
+            </p>
+            <div class="hero-actions">
+              <button id="empty-demo-btn" class="button button-primary" type="button">
+                Rodar demonstração
+              </button>
+              <button id="empty-new-btn" class="button button-secondary" type="button">
+                Criar minha missão
+              </button>
+            </div>
+          </div>
+
+          <div class="flow-grid">
+            <article class="flow-card">
+              <span class="flow-number">01</span>
+              <h3>Planejar</h3>
+              <p>Atlas transforma o briefing em um DAG de tarefas com dependências explícitas.</p>
+            </article>
+            <article class="flow-card">
+              <span class="flow-number">02</span>
+              <h3>Executar</h3>
+              <p>Cinco especialistas trabalham em paralelo, cada um com sua frente e critérios.</p>
+            </article>
+            <article class="flow-card">
+              <span class="flow-number">03</span>
+              <h3>Revisar</h3>
+              <p>Vega avalia cada entrega, pede ajustes e libera apenas o que atinge o padrão.</p>
+            </article>
+            <article class="flow-card">
+              <span class="flow-number">04</span>
+              <h3>Consolidar</h3>
+              <p>Orion costura tudo em um entregável coeso, com contexto e próximos passos.</p>
+            </article>
+          </div>
+
+          <div class="agent-preview" id="agent-preview">
+            <span class="agent-chip"><span class="mini-avatar" style="--tone: #8b5cf6">AT</span>Atlas</span>
+            <span class="agent-chip"><span class="mini-avatar" style="--tone: #38bdf8">NO</span>Nova</span>
+            <span class="agent-chip"><span class="mini-avatar" style="--tone: #fbbf24">KE</span>Kepler</span>
+            <span class="agent-chip"><span class="mini-avatar" style="--tone: #f472b6">LU</span>Lumen</span>
+            <span class="agent-chip"><span class="mini-avatar" style="--tone: #34d399">FO</span>Forge</span>
+            <span class="agent-chip"><span class="mini-avatar" style="--tone: #fb923c">IR</span>Iris</span>
+            <span class="agent-chip"><span class="mini-avatar" style="--tone: #f87171">VE</span>Vega</span>
+            <span class="agent-chip"><span class="mini-avatar" style="--tone: #60a5fa">OR</span>Orion</span>
+          </div>
+        </section>
+
+        <section id="mission-view" class="mission-view hidden">
+          <header class="panel mission-header">
+            <div class="mission-title">
+              <div class="mission-meta-line">
+                <span id="mission-status" class="status-pill"></span>
+                <span id="mission-id" class="mono muted"></span>
+                <span id="mission-provider" class="muted"></span>
+              </div>
+              <h1 id="mission-goal"></h1>
+              <p id="mission-context" class="mission-context muted"></p>
+            </div>
+            <div class="mission-actions">
+              <button id="cancel-btn" class="button button-danger button-small hidden" type="button">
+                Cancelar
+              </button>
+              <button id="open-final-btn" class="button button-secondary button-small hidden" type="button">
+                Ver entregável
+              </button>
+            </div>
+            <div class="stat-row" id="stat-row"></div>
+          </header>
+
+          <section class="panel pipeline-panel">
+            <div class="panel-header">
+              <div>
+                <span class="eyebrow">Pipeline</span>
+                <h2>Como o time está trabalhando</h2>
+              </div>
+              <span id="pipeline-progress" class="mono muted"></span>
+            </div>
+            <div class="pipeline" id="pipeline"></div>
+            <div class="progress-track" aria-hidden="true">
+              <div id="progress-bar" class="progress-bar"></div>
+            </div>
+          </section>
+
+          <section class="panel team-panel">
+            <div class="panel-header">
+              <div>
+                <span class="eyebrow">Equipe</span>
+                <h2>Agentes em campo</h2>
+              </div>
+              <span id="team-count" class="muted small"></span>
+            </div>
+            <div id="agent-grid" class="agent-grid"></div>
+          </section>
+
+          <div class="split">
+            <section class="panel board-panel">
+              <div class="panel-header">
+                <div>
+                  <span class="eyebrow">Fluxo</span>
+                  <h2>Quadro de tarefas</h2>
+                </div>
+                <span id="board-summary" class="muted small"></span>
+              </div>
+              <div id="task-board" class="board"></div>
+            </section>
+
+            <aside class="right-rail">
+              <section class="panel timeline-panel">
+                <div class="panel-header">
+                  <div>
+                    <span class="eyebrow">Ao vivo</span>
+                    <h2>Linha do tempo</h2>
+                  </div>
+                  <button id="jump-live" class="link-button" type="button">ir para o fim</button>
+                </div>
+                <ol id="timeline" class="timeline"></ol>
+              </section>
+
+              <section class="panel artifacts-panel">
+                <div class="panel-header">
+                  <div>
+                    <span class="eyebrow">Saídas</span>
+                    <h2>Artefatos</h2>
+                  </div>
+                  <span id="artifact-count" class="muted small"></span>
+                </div>
+                <div id="artifact-list" class="artifact-list"></div>
+              </section>
+            </aside>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-backdrop" data-close-modal></div>
+      <div class="modal-card">
+        <header class="modal-header">
+          <div>
+            <span id="modal-eyebrow" class="eyebrow">Artefato</span>
+            <h2 id="modal-title">Documento</h2>
+          </div>
+          <div class="modal-actions">
+            <a id="modal-download" class="button button-ghost button-small hidden" href="#" download>
+              Baixar .md
+            </a>
+            <button class="icon-button" type="button" data-close-modal aria-label="Fechar">×</button>
+          </div>
+        </header>
+        <div id="modal-body" class="modal-body markdown"></div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  </body>
+</html>
