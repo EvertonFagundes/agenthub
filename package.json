@@ -4,6 +4,14 @@
   "description": "Central de trabalho local para equipes de agentes de IA: um objetivo, um plano, vários especialistas.",
   "type": "module",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/EvertonFagundes/agenthub.git"
+  },
+  "bugs": {
+    "url": "https://github.com/EvertonFagundes/agenthub/issues"
+  },
+  "homepage": "https://github.com/EvertonFagundes/agenthub#readme",
   "engines": {
     "node": ">=20.3"
   },
@@ -18,8 +26,9 @@
     "mission": "tsx src/cli.ts run",
     "serve": "tsx src/cli.ts serve",
     "list": "tsx src/cli.ts list",
-    "test": "tsx --test test/utils.test.ts test/plan.test.ts test/prompts.test.ts test/hub.test.ts test/openai.test.ts test/opencode.test.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "test": "tsx --test test/utils.test.ts test/config.test.ts test/plan.test.ts test/prompts.test.ts test/hub.test.ts test/server.test.ts test/openai.test.ts test/opencode.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check": "npm run typecheck && npm test && npm run build"
   },
   "keywords": [
     "ai-agents",

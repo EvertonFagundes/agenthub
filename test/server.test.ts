@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { AppConfig } from "../src/config.js";
+import { createAgentHubServer, type AgentHubServer } from "../src/server.js";
+import { VERSION } from "../src/version.js";
+
+interface TestContext {
+  after: (fn: () => Promise<void>) => void;
+}
+
+async function startServer(context: TestContext): Promise<AgentHubServer> {
+  const dataDir = await mkdtemp(join(tmpdir(), "agenthub-server-"));
+  const config: AppConfig = {
+    host: "127.0.0.1",
+    port: 0,
+    dataDir,
+    provider: "mock",
+    model: "simulação",
+    concurrency: 2,
+    openBrowser: false,
+  };
+  const app = await createAgentHubServer(config);
+
+  context.after(async () => {
+    try {
+      await app.close();
+    } catch {
+      // o servidor pode já ter sido encerrado pelo próprio teste
+    }
+    await rm(dataDir, { recursive: true, force: true });
+  });
+
+  return app;
+}
+
+async function createDemoRun(app: AgentHubServer): Promise<{ id: string }> {
+  const response = await fetch(`${app.url}/api/runs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ demo: true, concurrency: 2 }),
+  });
+  assert.equal(response.status, 201);
+  const data = (await response.json()) as { run: { id: string } };
+  return data.run;
+}
+
+function rawRequest(
+  port: number,
+  path: string,
+  hostHeader: string,
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      { host: "127.0.0.1", port, path, headers: { host: hostHeader } },
+      (res) => {
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk: string) => {
+          body += chunk;
+        });
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
+      },
+    );
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+test("servidor expõe health, dashboard e cabeçalhos de segurança", async (t) => {
+  const app = await startServer(t);
+
+  const health = await fetch(`${app.url}/api/health`);
+  assert.equal(health.status, 200);
+  assert.match(health.headers.get("content-type") ?? "", /application\/json/);
+  assert.match(
+    health.headers.get("content-security-policy") ?? "",
+    /default-src 'self'/,
+  );
+  assert.equal(health.headers.get("x-content-type-options"), "nosniff");
+
+  const payload = (await health.json()) as {
+    ok: boolean;
+    version: string;
+    providers: { mock: boolean };
+  };
+  assert.equal(payload.ok, true);
+  assert.equal(payload.version, VERSION);
+  assert.equal(payload.providers.mock, true);
+
+  const index = await fetch(`${app.url}/`);
+  assert.equal(index.status, 200);
+  assert.match(index.headers.get("content-type") ?? "", /text\/html/);
+  assert.match(await index.text(), /AgentHub/);
+
+  const script = await fetch(`${app.url}/app.js`);
+  assert.equal(script.status, 200);
+  assert.equal(script.headers.get("cache-control"), "no-cache");
+});
+
+test("API valida briefing, rotas e caminhos estáticos", async (t) => {
+  const app = await startServer(t);
+
+  const tooShort = await fetch(`${app.url}/api/runs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ goal: "ab" }),
+  });
+  assert.equal(tooShort.status, 400);
+  assert.match(((await tooShort.json()) as { error: string }).error, /pelo menos 3/);
+
+  const invalidProvider = await fetch(`${app.url}/api/runs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ goal: "Objetivo válido", provider: "inexistente" }),
+  });
+  assert.equal(invalidProvider.status, 400);
+
+  const missing = await fetch(`${app.url}/api/nao-existe`);
+  assert.equal(missing.status, 404);
+
+  const traversal = await fetch(`${app.url}/%2e%2e%2fpackage.json`);
+  assert.equal(traversal.status, 404);
+
+  const malformed = await fetch(`${app.url}/%`);
+  assert.equal(malformed.status, 400);
+
+  const port = Number(new URL(app.url).port);
+  const blockedHost = await rawRequest(port, "/api/health", "evil.example");
+  assert.equal(blockedHost.status, 403);
+  assert.match(blockedHost.body, /Host não permitido/);
+
+  const localHost = await rawRequest(port, "/api/health", `localhost:${port}`);
+  assert.equal(localHost.status, 200);
+});
+
+test("missão de demonstração conclui e expõe artefatos para download", async (t) => {
+  const previousDelay = process.env.AGENTHUB_MOCK_DELAY_MS;
+  process.env.AGENTHUB_MOCK_DELAY_MS = "0";
+  t.after(() => {
+    if (previousDelay === undefined) delete process.env.AGENTHUB_MOCK_DELAY_MS;
+    else process.env.AGENTHUB_MOCK_DELAY_MS = previousDelay;
+  });
+
+  const app = await startServer(t);
+  const run = await createDemoRun(app);
+
+  const state = await app.hub.waitFor(run.id);
+  assert.equal(state.status, "completed");
+  assert.equal(state.stats.doneTasks, 6);
+
+  const finalArtifact = state.artifacts.find((artifact) => artifact.kind === "final");
+  assert.ok(finalArtifact);
+
+  const content = await fetch(
+    `${app.url}/api/runs/${run.id}/artifacts/${finalArtifact.id}?download=1`,
+  );
+  assert.equal(content.status, 200);
+  assert.match(content.headers.get("content-type") ?? "", /text\/markdown/);
+  assert.match(content.headers.get("content-disposition") ?? "", /attachment/);
+  assert.match(await content.text(), /#/);
+
+  const summaries = (await (await fetch(`${app.url}/api/runs`)).json()) as {
+    runs: Array<{ id: string; tasksDone: number }>;
+  };
+  assert.equal(summaries.runs[0]?.id, run.id);
+  assert.equal(summaries.runs[0]?.tasksDone, 6);
+
+  const retry = await fetch(`${app.url}/api/runs/${run.id}/retry`, { method: "POST" });
+  assert.equal(retry.status, 409);
+});
+
+test("close encerra conexões SSE abertas sem travar o processo", async (t) => {
+  const app = await startServer(t);
+  const run = await createDemoRun(app);
+
+  const cancel = await fetch(`${app.url}/api/runs/${run.id}/cancel`, { method: "POST" });
+  assert.equal(cancel.status, 200);
+
+  const controller = new AbortController();
+  const events = await fetch(`${app.url}/api/runs/${run.id}/events`, {
+    signal: controller.signal,
+  });
+  assert.equal(events.status, 200);
+  assert.match(events.headers.get("content-type") ?? "", /text\/event-stream/);
+
+  const reader = events.body?.getReader();
+  assert.ok(reader);
+  await reader.read();
+
+  const started = Date.now();
+  await app.close();
+  const elapsed = Date.now() - started;
+
+  assert.ok(elapsed < 3_000, `close levou ${elapsed}ms com SSE aberto`);
+  controller.abort();
+  await reader.cancel().catch(() => undefined);
+});
