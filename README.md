@@ -10,6 +10,9 @@ Central de trabalho local para equipes de agentes de IA: um briefing entra, o pl
 
 `Node.js` · `TypeScript` · `zero dependências de runtime` · `dashboard ao vivo`
 
+[![CI](https://github.com/EvertonFagundes/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/EvertonFagundes/agenthub/actions/workflows/ci.yml)
+[![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE)
+
 </div>
 
 ![Dashboard da AgentHub com uma missão concluída](docs/dashboard.png)
@@ -205,6 +208,7 @@ O adaptador orienta o agente a não usar ferramentas por padrão, mas **quem gar
 | `AGENTHUB_MODEL` | `gpt-4.1-mini` | Modelo usado pelos agentes |
 | `AGENTHUB_CONCURRENCY` | `3` | Tarefas simultâneas (1–6) |
 | `AGENTHUB_PORT` | `4317` | Porta do dashboard |
+| `AGENTHUB_HOST` | `127.0.0.1` | Interface de escuta. Mantenha loopback para uso local |
 | `AGENTHUB_DATA_DIR` | `.agenthub` | Onde as missões são salvas |
 | `AGENTHUB_MOCK_DELAY_MS` | aleatório | Latência simulada por chamada |
 | `AGENTHUB_OPENCODE_AGENT` | — | Um agente do OpenCode para todos os papéis |
@@ -305,6 +309,7 @@ src/
 │   └── index.ts    # factory e detecção de configuração
 ├── store.ts        # state.json e artefatos em disco
 ├── config.ts       # variáveis de ambiente e defaults
+├── version.ts      # versão lida do package.json
 ├── demo.ts         # briefing da demonstração
 ├── types.ts        # tipos compartilhados
 └── utils.ts        # extração de JSON, markdown e utilidades
@@ -317,9 +322,11 @@ public/
 
 test/
 ├── utils.test.ts   # parser de JSON e utilidades
+├── config.test.ts  # defaults, portas e concorrência
 ├── plan.test.ts    # validação de DAG e ciclos
 ├── openai.test.ts  # provider compatível com OpenAI
 ├── opencode.test.ts # parser NDJSON, mapeamento e spawn do CLI
+├── server.test.ts  # API HTTP, estáticos, SSE e encerramento
 └── hub.test.ts     # missão completa, paralelismo e cancelamento
 
 docs/
@@ -345,21 +352,21 @@ Decisões de projeto:
 
 ```bash
 npm install
-npm run typecheck
-npm test
-npm run build
+npm run check      # typecheck + testes + build
 npm run serve
 ```
 
-Testes atuais cobrem:
+`npm test` roda a suíte; `npm run check` é o mesmo pipeline do CI. Testes atuais cobrem:
 
 - extração de JSON com cercas, texto ao redor e chaves em strings;
 - validação de plano, papéis, dependências, ciclos e limite de tarefas;
+- configuração por ambiente: portas inválidas, concorrência fora da faixa e defaults;
 - missão completa com revisão e correção;
 - execução paralela respeitando o limite de concorrência;
 - cancelamento com preservação do estado;
 - retomada de missão falha preservando tarefas aprovadas;
 - reaproveitamento de artefato existente antes de gerar de novo;
+- servidor HTTP: health, estáticos, CSP, validação de briefing, download de artefatos, bloqueio de Host externo e encerramento com SSE aberto;
 - parser NDJSON, tokens, erros e mapeamento de agentes do OpenCode;
 - execução do adaptador do OpenCode com um CLI falso, incluindo stdin.
 
@@ -373,7 +380,7 @@ O GitHub Actions roda `typecheck`, testes e build em cada push para `main`.
 - Cada chamada do OpenCode abre um processo e uma sessão; uma missão completa pode levar muitos minutos. O timeout é por chamada, não por missão, e o dashboard acompanha o estado por tarefa — não o streaming token a token.
 - O AgentHub não impõe permissões de ferramentas aos agentes do OpenCode. Se o agente puder editar arquivos ou rodar shell, isso continua valendo durante a missão; configure permissões restritivas ou use um diretório/worktree isolado.
 - Missões em andamento não são retomadas automaticamente depois de reiniciar o servidor: elas são marcadas como interrompidas, mas podem ser reiniciadas pelo dashboard ou pela API, preservando os artefatos já gerados.
-- O dashboard não tem autenticação e foi desenhado para uso local. Não exponha a porta na internet sem adicionar autenticação, TLS e limites de requisição.
+- O dashboard não tem autenticação e foi desenhado para uso local. Escutando em loopback, o servidor rejeita requisições cujo `Host` não seja local (proteção contra DNS rebinding). Ainda assim, não exponha a porta na internet sem adicionar autenticação, TLS e limites de requisição.
 - Não há controle de custo por missão. Acompanhe o uso de tokens no dashboard e no relatório.
 - Conteúdo de LLM é tratado como não confiável: o dashboard escapa HTML, mas você deve revisar o resultado antes de publicar ou executar qualquer coisa.
 

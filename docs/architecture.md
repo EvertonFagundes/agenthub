@@ -213,7 +213,8 @@ O guia do provider OpenCode está em [opencode.md](opencode.md).
 
 - O servidor escuta em `127.0.0.1` por padrão e não envia telemetria.
 - O dashboard não tem autenticação; não exponha a porta na internet.
-- Headers incluem CSP, `X-Frame-Options`, `nosniff` e `Referrer-Policy`.
+- Em loopback, requisições com `Host` não local são rejeitadas com `403` para dificultar DNS rebinding.
+- Headers incluem CSP, `X-Frame-Options`, `Permissions-Policy`, `nosniff` e `Referrer-Policy`.
 - O corpo de requisições é limitado a 1 MB; artefatos e ids são validados.
 - O renderer Markdown escapa HTML antes de formatar; ainda assim, conteúdo de LLM é **não confiável** e deve ser revisado.
 - `mock` e `openai` são somente texto: não executam shell, não editam arquivos e não navegam.
