@@ -7,6 +7,7 @@ import { isSupportedProvider } from "./providers/index.js";
 import { createAgentHubServer, type AgentHubServer } from "./server.js";
 import { RunStore } from "./store.js";
 import type { Briefing, RunEvent, RunState } from "./types.js";
+import { VERSION } from "./version.js";
 
 interface ParsedArgs {
   command: string;
@@ -309,6 +310,7 @@ function help(): void {
   console.log('  run "objetivo"               Inicia uma nova missão com o objetivo informado');
   console.log("  serve                        Sobe apenas o dashboard");
   console.log("  list                         Lista as missões salvas");
+  console.log("  version                      Mostra a versão instalada");
   console.log("");
   console.log(`${paint.bold("Opções:")}`);
   console.log("  --provider <nome>            mock, openai ou opencode (padrão: mock)");
@@ -381,7 +383,7 @@ async function main(): Promise<void> {
 
     case "version":
     case "--version":
-      console.log("agenthub 0.1.0");
+      console.log(`agenthub ${VERSION}`);
       return;
 
     case "help":

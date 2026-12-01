@@ -501,10 +501,11 @@ function renderRunList() {
   list.innerHTML = app.runs
     .map((run) => {
       const active = run.id === app.openRunId ? " active" : "";
+      const current = run.id === app.openRunId ? ' aria-current="true"' : "";
       const progress =
         run.tasksTotal > 0 ? `${run.tasksDone}/${run.tasksTotal}` : "—";
       return `
-        <button class="run-item${active}" type="button" data-run-id="${escapeHtml(run.id)}" title="${escapeHtml(run.goal)}">
+        <button class="run-item${active}" type="button"${current} data-run-id="${escapeHtml(run.id)}" title="${escapeHtml(run.goal)}">
           <span class="run-item-top">
             <span class="run-state state-${escapeHtml(run.status)}">${escapeHtml(RUN_STATUS[run.status] ?? run.status)}</span>
             <span class="run-progress">${escapeHtml(progress)}</span>
@@ -521,7 +522,13 @@ function renderRunList() {
 
 function runIdFromLocation() {
   const match = location.pathname.match(/^\/r\/([^/]+)\/?$/);
-  if (match?.[1]) return decodeURIComponent(match[1]);
+  if (match?.[1]) {
+    try {
+      return decodeURIComponent(match[1]);
+    } catch {
+      return null;
+    }
+  }
   const query = new URLSearchParams(location.search).get("run");
   return query || null;
 }
@@ -914,14 +921,64 @@ function renderArtifacts(state) {
 
 /* ------------------------------------------------------------------ modal */
 
+let modalReturnFocus = null;
+
+function focusableInModal() {
+  const modal = $("#modal");
+  if (!modal) return [];
+  return [
+    ...modal.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  ].filter((element) => !element.classList.contains("hidden") && element.offsetParent !== null);
+}
+
 function openModal() {
-  $("#modal")?.classList.remove("hidden");
+  const modal = $("#modal");
+  if (!modal) return;
+
+  if (modal.classList.contains("hidden")) {
+    modalReturnFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+
+  modal.classList.remove("hidden");
   document.body.classList.add("modal-open");
+
+  const target = $(".modal-header [data-close-modal]") ?? focusableInModal()[0];
+  target?.focus({ preventScroll: true });
 }
 
 function closeModal() {
-  $("#modal")?.classList.add("hidden");
+  const modal = $("#modal");
+  if (!modal || modal.classList.contains("hidden")) return;
+
+  modal.classList.add("hidden");
   document.body.classList.remove("modal-open");
+
+  const returnTo = modalReturnFocus;
+  modalReturnFocus = null;
+  if (returnTo?.isConnected) returnTo.focus({ preventScroll: true });
+}
+
+function trapModalFocus(event) {
+  if (event.key !== "Tab") return;
+  const modal = $("#modal");
+  if (!modal || modal.classList.contains("hidden")) return;
+
+  const focusable = focusableInModal();
+  if (!focusable.length) return;
+
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
 }
 
 function setModalLoading(title, eyebrow) {
@@ -1245,6 +1302,7 @@ function bindEvents() {
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") closeModal();
+    trapModalFocus(event);
   });
 
   $("#jump-live")?.addEventListener("click", () => {

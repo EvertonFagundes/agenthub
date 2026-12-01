@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { extname, resolve } from "node:path";
+import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AppConfig } from "./config.js";
 import { DEMO_BRIEFING } from "./demo.js";
@@ -9,9 +9,12 @@ import { Hub } from "./engine.js";
 import { providerAvailability, isSupportedProvider } from "./providers/index.js";
 import { RunStore } from "./store.js";
 import { nowIso } from "./utils.js";
+import { VERSION } from "./version.js";
 
 const PUBLIC_DIR = fileURLToPath(new URL("../public/", import.meta.url));
 const MAX_BODY_BYTES = 1_000_000;
+const SHUTDOWN_GRACE_MS = 1_000;
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -38,9 +41,53 @@ function securityHeaders(): Record<string, string> {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "X-Frame-Options": "DENY",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     "Content-Security-Policy":
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   };
+}
+
+function normalizeHostname(value: string): string {
+  return value.trim().toLowerCase().replace(/\.$/, "");
+}
+
+function isLoopbackHost(host: string): boolean {
+  return LOOPBACK_HOSTS.has(normalizeHostname(host));
+}
+
+/**
+ * Quando o servidor escuta em loopback, só aceita requisições cujo Host é local.
+ * Sem isso, um site malicioso pode usar DNS rebinding para falar com a API local.
+ */
+function isAllowedHost(req: IncomingMessage, config: AppConfig): boolean {
+  if (!isLoopbackHost(config.host)) return true;
+
+  const header = normalizeHostname(req.headers.host ?? "");
+  if (!header) return false;
+
+  const hostname = header.startsWith("[")
+    ? header.slice(0, header.indexOf("]") + 1)
+    : header.replace(/:\d+$/, "");
+
+  return hostname === normalizeHostname(config.host) || isLoopbackHost(hostname);
+}
+
+function safeDownloadName(filename: string): string {
+  const clean = filename.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 120);
+  return clean || "artefato.md";
+}
+
+function formatBaseUrl(host: string, port: number): string {
+  const normalized = host.trim();
+  const display =
+    normalized === "0.0.0.0"
+      ? "127.0.0.1"
+      : normalized === "::" || normalized === "[::]"
+        ? "::1"
+        : normalized;
+  const formatted = display.includes(":") && !display.startsWith("[") ? `[${display}]` : display;
+  return `http://${formatted}:${port}`;
 }
 
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
@@ -93,17 +140,20 @@ async function serveStatic(
 ): Promise<boolean> {
   if (req.method !== "GET" && req.method !== "HEAD") return false;
 
-  let relative: string;
+  let relativePath: string;
 
   if (pathname === "/" || pathname === "/index.html" || pathname.startsWith("/r/")) {
-    relative = "index.html";
+    relativePath = "index.html";
   } else {
-    relative = pathname.replace(/^\/+/, "");
-    if (!relative || relative.includes("..") || !/^[a-zA-Z0-9._/-]+$/.test(relative)) return false;
+    relativePath = pathname.replace(/^\/+/, "");
+    if (!relativePath || relativePath.includes("..") || !/^[a-zA-Z0-9._/-]+$/.test(relativePath)) {
+      return false;
+    }
   }
 
-  const absolute = resolve(PUBLIC_DIR, relative);
-  if (!absolute.startsWith(PUBLIC_DIR)) return false;
+  const absolute = resolve(PUBLIC_DIR, relativePath);
+  const insidePublic = relative(PUBLIC_DIR, absolute);
+  if (!insidePublic || insidePublic.startsWith("..") || isAbsolute(insidePublic)) return false;
 
   try {
     const data = await readFile(absolute);
@@ -111,7 +161,7 @@ async function serveStatic(
       ...securityHeaders(),
       "Content-Type": MIME[extname(absolute).toLowerCase()] ?? "application/octet-stream",
       "Cache-Control":
-        relative === "index.html" || /\.(?:js|css)$/i.test(relative)
+        relativePath === "index.html" || /\.(?:js|css)$/i.test(relativePath)
           ? "no-cache"
           : "public, max-age=3600",
     });
@@ -158,7 +208,7 @@ export async function createAgentHubServer(config: AppConfig): Promise<AgentHubS
   });
 
   const address = server.address() as AddressInfo;
-  const url = `http://${config.host}:${address.port}`;
+  const url = formatBaseUrl(config.host, address.port);
 
   return {
     server,
@@ -166,10 +216,19 @@ export async function createAgentHubServer(config: AppConfig): Promise<AgentHubS
     url,
     close: () =>
       new Promise<void>((resolveClose, rejectClose) => {
-        server.close((error) => {
+        let forceTimer: NodeJS.Timeout | undefined;
+        const finish = (error?: Error): void => {
+          if (forceTimer) clearTimeout(forceTimer);
           if (error) rejectClose(error);
           else resolveClose();
-        });
+        };
+
+        server.close((error) => finish(error ?? undefined));
+        // SSE e conexões keep-alive mantêm sockets abertos; sem isso o
+        // `server.close` nunca conclui e Ctrl+C fica pendurado.
+        server.closeIdleConnections();
+        forceTimer = setTimeout(() => server.closeAllConnections(), SHUTDOWN_GRACE_MS);
+        forceTimer.unref();
       }),
   };
 }
@@ -181,14 +240,24 @@ async function handleRequest(
   config: AppConfig,
 ): Promise<void> {
   const method = req.method ?? "GET";
-  const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
-  const pathname = decodeURIComponent(url.pathname);
+
+  if (!isAllowedHost(req, config)) {
+    throw new HttpError(403, "Host não permitido. O AgentHub aceita apenas acesso local.");
+  }
+
+  const url = new URL(req.url ?? "/", "http://localhost");
+  let pathname: string;
+  try {
+    pathname = decodeURIComponent(url.pathname);
+  } catch {
+    throw new HttpError(400, "URL inválida.");
+  }
 
   if (method === "GET" && pathname === "/api/health") {
     sendJson(res, 200, {
       ok: true,
       name: "agenthub",
-      version: "0.1.0",
+      version: VERSION,
       time: nowIso(),
       providers: providerAvailability(),
       defaults: {
@@ -339,7 +408,7 @@ async function handleRequest(
       res.writeHead(200, {
         ...securityHeaders(),
         "Content-Type": "text/markdown; charset=utf-8",
-        "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${artifact.filename}"`,
+        "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${safeDownloadName(artifact.filename)}"`,
         "Cache-Control": "no-store",
       });
       res.end(content);

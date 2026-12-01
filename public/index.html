@@ -10,7 +10,7 @@
     />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css?v=20261130" />
-    <script src="/app.js?v=20261130" defer></script>
+    <script src="/app.js?v=20261201" defer></script>
   </head>
   <body>
     <div class="background-grid" aria-hidden="true"></div>
@@ -25,7 +25,7 @@
       </a>
 
       <div class="topbar-meta">
-        <span id="conn-pill" class="pill pill-idle">
+        <span id="conn-pill" class="pill pill-idle" role="status" aria-live="polite">
           <span class="dot"></span>
           <span class="pill-label">conectando</span>
         </span>
@@ -106,7 +106,7 @@
               Executar demonstração
             </button>
 
-            <p id="form-hint" class="form-hint">
+            <p id="form-hint" class="form-hint" aria-live="polite">
               O modo simulação funciona sem chave de API e mostra todo o fluxo.
             </p>
           </form>
