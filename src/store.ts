@@ -1,6 +1,6 @@
 import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import type { RunState, RunSummary } from "./types.js";
+import type { AgentDocument, RunState, RunSummary } from "./types.js";
 
 const SAFE_ID = /^[a-zA-Z0-9_-]+$/;
 
@@ -107,5 +107,36 @@ export class RunStore {
 
   artifactPath(runId: string, filename: string): string {
     return join(this.runDirectory(runId), "artifacts", filename);
+  }
+
+  /** Documentos de apoio ficam em inputs/<papel>/<id>.md, fora do state.json. */
+  async writeInput(runId: string, document: AgentDocument, content: string): Promise<number> {
+    const directory = this.inputDirectory(runId, document.role);
+    if (!SAFE_ID.test(document.id)) {
+      throw new Error(`ID de documento inválido: ${document.id}`);
+    }
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, `${document.id}.md`), content, "utf8");
+    return Buffer.byteLength(content, "utf8");
+  }
+
+  async readInput(runId: string, document: AgentDocument): Promise<string | null> {
+    if (!SAFE_ID.test(document.id)) return null;
+    try {
+      return await readFile(join(this.inputDirectory(runId, document.role), `${document.id}.md`), "utf8");
+    } catch {
+      return null;
+    }
+  }
+
+  inputPath(runId: string, document: AgentDocument): string {
+    return join(this.inputDirectory(runId, document.role), `${document.id}.md`);
+  }
+
+  private inputDirectory(runId: string, role: string): string {
+    if (!/^[a-z]+$/.test(role)) {
+      throw new Error(`Papel inválido para documento: ${role}`);
+    }
+    return join(this.runDirectory(runId), "inputs", role);
   }
 }

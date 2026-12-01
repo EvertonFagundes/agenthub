@@ -357,8 +357,7 @@ test("retry recusa missão concluída e missão em execução", async (t) => {
   await assert.rejects(hub.retry(run.id), /já foi concluída/);
 });
 
-test("cancelamento interrompe a missão e preserva o estado", async (t) => {
-  const provider: Provider = {
+test("cancelamento interrompe a missão e preserva o estado", async (t) => {  const provider: Provider = {
     kind: "slow",
     model: "slow-model",
     async complete(request: CompletionRequest): Promise<CompletionResult> {
@@ -429,4 +428,275 @@ test("cancelamento interrompe a missão e preserva o estado", async (t) => {
   const persisted = await store.load(run.id);
   assert.equal(persisted?.status, "cancelled");
   assert.ok(persisted?.events.some((event) => event.type === "run.cancelled"));
+});
+
+test("documentos de apoio chegam apenas ao agente do papel escolhido", async (t) => {
+  const requests: Array<{
+    meta: CompletionRequest["meta"];
+    system: string;
+    user: string;
+  }> = [];
+
+  const provider: Provider = {
+    kind: "docs",
+    model: "docs-model",
+    async complete(request: CompletionRequest): Promise<CompletionResult> {
+      requests.push({ meta: request.meta, system: request.system, user: request.user });
+
+      if (request.meta.kind === "plan") {
+        return {
+          text: JSON.stringify({
+            plan: [
+              {
+                id: "t1",
+                title: "Pesquisa com fontes",
+                description: "Levantar dados primários",
+                role: "research",
+                dependsOn: [],
+                acceptanceCriteria: ["Citar as fontes"],
+              },
+              {
+                id: "t2",
+                title: "Narrativa",
+                description: "Escrever o texto final",
+                role: "writing",
+                dependsOn: [],
+                acceptanceCriteria: ["Texto pronto"],
+              },
+            ],
+          }),
+          usage,
+        };
+      }
+
+      if (request.meta.kind === "review") {
+        return {
+          text: JSON.stringify({ verdict: "approve", score: 93, feedback: "Aprovado." }),
+          usage,
+        };
+      }
+
+      if (request.meta.kind === "synthesize") {
+        return { text: "# Resultado final\n\nConteúdo consolidado.", usage };
+      }
+
+      return {
+        text: `# ${request.meta.taskTitle}\n\nEntrega de teste com conteúdo suficiente.`,
+        usage,
+      };
+    },
+  };
+
+  const store = await makeStore(t);
+  const hub = new Hub(store, { providerFactory: () => provider });
+  await hub.init();
+
+  const run = await hub.startRun(
+    { goal: "Validar documentos de apoio por agente" },
+    { provider: "docs", model: "docs-model", concurrency: 2 },
+    [
+      { role: "planner", filename: "plano.md", content: "DOC-PLANEJADOR: priorize clareza." },
+      { role: "research", filename: "pesquisa.md", content: "DOC-PESQUISA: use dados primários." },
+      { role: "reviewer", filename: "revisao.md", content: "DOC-REVISOR: exija fontes." },
+      { role: "synthesizer", filename: "sintese.md", content: "DOC-SINTESE: tom direto." },
+    ],
+  );
+
+  const final = await hub.waitFor(run.id);
+  assert.equal(final.status, "completed");
+  assert.equal(final.documents.length, 4);
+  assert.ok(final.documents.every((document) => !("content" in document)));
+  assert.ok(final.events.some((event) => event.type === "run.documents"));
+
+  const stored = final.documents.find((document) => document.role === "research");
+  assert.ok(stored);
+  assert.equal(await store.readInput(run.id, stored), "DOC-PESQUISA: use dados primários.");
+
+  const planRequest = requests.find((request) => request.meta.kind === "plan");
+  assert.match(planRequest?.user ?? "", /DOC-PLANEJADOR/);
+
+  const researchRequest = requests.find(
+    (request) => request.meta.kind === "task" && request.meta.role === "research",
+  );
+  assert.match(researchRequest?.user ?? "", /DOC-PESQUISA/);
+  assert.doesNotMatch(researchRequest?.user ?? "", /DOC-REVISOR/);
+
+  const writingRequest = requests.find(
+    (request) => request.meta.kind === "task" && request.meta.role === "writing",
+  );
+  assert.doesNotMatch(writingRequest?.user ?? "", /DOC-PESQUISA/);
+
+  const reviewRequest = requests.find((request) => request.meta.kind === "review");
+  assert.match(reviewRequest?.user ?? "", /DOC-REVISOR/);
+
+  const synthesisRequest = requests.find((request) => request.meta.kind === "synthesize");
+  assert.match(synthesisRequest?.user ?? "", /DOC-SINTESE/);
+});
+
+function singleTaskProvider(options: {
+  taskText: (attempt: number) => string;
+  review: (attempt: number) => { verdict: "approve" | "revise"; score: number; feedback: string };
+}): { provider: Provider; taskCalls: () => number; reviewCalls: () => number } {
+  let tasks = 0;
+  let reviews = 0;
+
+  const provider: Provider = {
+    kind: "quality",
+    model: "quality-model",
+    async complete(request: CompletionRequest): Promise<CompletionResult> {
+      if (request.meta.kind === "plan") {
+        return {
+          text: JSON.stringify({
+            plan: [
+              {
+                id: "t1",
+                title: "Entrega avaliada",
+                description: "Produzir uma entrega completa, específica e verificável.",
+                role: "research",
+                dependsOn: [],
+                acceptanceCriteria: ["Conteúdo completo e verificável"],
+              },
+            ],
+          }),
+          usage,
+        };
+      }
+
+      if (request.meta.kind === "review") {
+        reviews += 1;
+        return { text: JSON.stringify(options.review(reviews)), usage };
+      }
+
+      if (request.meta.kind === "synthesize") {
+        return { text: "# Resultado final\n\nEntrega consolidada e aprovada.", usage };
+      }
+
+      tasks += 1;
+      return { text: options.taskText(tasks), usage };
+    },
+  };
+
+  return { provider, taskCalls: () => tasks, reviewCalls: () => reviews };
+}
+
+test("aprovação com nota abaixo de 85 é convertida em retrabalho", async (t) => {
+  const prompts: string[] = [];
+  const underlying = singleTaskProvider({
+    taskText: (attempt) => `# Entrega\n\nVersão ${attempt} com conteúdo específico e verificável.`,
+    review: (attempt) =>
+      attempt === 1
+        ? { verdict: "approve", score: 70, feedback: "Útil, mas ainda raso." }
+        : { verdict: "approve", score: 92, feedback: "Atende ao padrão." },
+  });
+
+  const provider: Provider = {
+    ...underlying.provider,
+    async complete(request: CompletionRequest): Promise<CompletionResult> {
+      if (request.meta.kind === "task") prompts.push(request.user);
+      return underlying.provider.complete(request);
+    },
+  };
+
+  const store = await makeStore(t);
+  const hub = new Hub(store, { providerFactory: () => provider });
+  await hub.init();
+
+  const run = await hub.startRun(
+    { goal: "Validar o portão de nota mínima" },
+    { provider: "quality", model: "quality-model", concurrency: 1 },
+  );
+
+  const final = await hub.waitFor(run.id);
+  assert.equal(final.status, "completed");
+  assert.equal(final.tasks[0]?.attempts, 1);
+  assert.equal(final.tasks[0]?.review?.verdict, "approve");
+  assert.equal(final.tasks[0]?.review?.score, 92);
+  assert.ok(final.events.some((event) => event.type === "review.gate"));
+  assert.equal(underlying.reviewCalls(), 2);
+  assert.equal(underlying.taskCalls(), 2);
+  assert.match(prompts[1] ?? "", /controle de qualidade/i);
+});
+
+test("placeholder bloqueia aprovação mesmo com nota alta", async (t) => {
+  const underlying = singleTaskProvider({
+    taskText: (attempt) =>
+      attempt === 1
+        ? "# Entrega\n\nTODO: completar a análise de mercado."
+        : "# Entrega\n\nAnálise completa, com fontes e próximos passos.",
+    review: () => ({ verdict: "approve", score: 94, feedback: "Ótimo conteúdo." }),
+  });
+
+  const store = await makeStore(t);
+  const hub = new Hub(store, { providerFactory: () => underlying.provider });
+  await hub.init();
+
+  const run = await hub.startRun(
+    { goal: "Validar bloqueio de placeholder" },
+    { provider: "quality", model: "quality-model", concurrency: 1 },
+  );
+
+  const final = await hub.waitFor(run.id);
+  assert.equal(final.status, "completed");
+  assert.equal(final.tasks[0]?.attempts, 1);
+  assert.ok(final.events.some((event) => event.type === "review.gate"));
+
+  const artifact = await store.readArtifact(run.id, "t1.md");
+  assert.match(artifact ?? "", /Análise completa/);
+  assert.doesNotMatch(artifact ?? "", /\bTODO\b/);
+});
+
+test("fallback de revisor indisponível não é bloqueado pelo portão", async (t) => {
+  let reviews = 0;
+
+  const provider: Provider = {
+    kind: "fallback",
+    model: "fallback-model",
+    async complete(request: CompletionRequest): Promise<CompletionResult> {
+      if (request.meta.kind === "plan") {
+        return {
+          text: JSON.stringify({
+            plan: [
+              {
+                id: "t1",
+                title: "Entrega sem revisor",
+                description: "Produzir conteúdo para a missão.",
+                role: "research",
+                dependsOn: [],
+                acceptanceCriteria: ["Conteúdo utilizável"],
+              },
+            ],
+          }),
+          usage,
+        };
+      }
+
+      if (request.meta.kind === "review") {
+        reviews += 1;
+        throw new Error("revisor indisponível");
+      }
+
+      if (request.meta.kind === "synthesize") {
+        return { text: "# Resultado final\n\nConteúdo consolidado.", usage };
+      }
+
+      return { text: "# Entrega\n\nConteúdo utilizável produzido.", usage };
+    },
+  };
+
+  const store = await makeStore(t);
+  const hub = new Hub(store, { providerFactory: () => provider });
+  await hub.init();
+
+  const run = await hub.startRun(
+    { goal: "Validar fallback do revisor" },
+    { provider: "fallback", model: "fallback-model", concurrency: 1 },
+  );
+
+  const final = await hub.waitFor(run.id);
+  assert.equal(final.status, "completed");
+  assert.equal(reviews, 2);
+  assert.equal(final.tasks[0]?.review?.verdict, "approve");
+  assert.equal(final.tasks[0]?.review?.score, 70);
+  assert.ok(final.events.some((event) => event.type === "review.fallback"));
+  assert.ok(!final.events.some((event) => event.type === "review.gate"));
 });

@@ -26,7 +26,7 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   writing: "Produz narrativa, mensagens e textos prontos para uso.",
   build: "Monta o plano de execução, entregáveis e checklist.",
   design: "Define experiência, direção visual e jornada.",
-  reviewer: "Avalia cada entrega contra os critérios de aceite.",
+  reviewer: "Avalia com rigor: exige nota mínima de 85 e devolve qualquer entrega abaixo do padrão.",
   synthesizer: "Consolida tudo em um entregável final coeso.",
 };
 
@@ -130,6 +130,21 @@ export interface RunStats {
   outputTokens: number;
 }
 
+export interface AgentDocument {
+  id: string;
+  role: Role;
+  filename: string;
+  title: string;
+  bytes: number;
+  createdAt: string;
+}
+
+export interface AgentDocumentInput {
+  role: Role;
+  filename?: string;
+  content: string;
+}
+
 export interface RunState {
   id: string;
   briefing: Briefing;
@@ -141,6 +156,7 @@ export interface RunState {
   finishedAt?: string;
   retryCount?: number;
   lastRetryAt?: string;
+  documents: AgentDocument[];
   tasks: TaskState[];
   agents: AgentInfo[];
   events: RunEvent[];

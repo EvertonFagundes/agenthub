@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { AppConfig } from "../src/config.js";
 import { createAgentHubServer, type AgentHubServer } from "../src/server.js";
+import type { AgentDocument } from "../src/types.js";
 import { VERSION } from "../src/version.js";
 
 interface TestContext {
@@ -171,6 +172,75 @@ test("missão de demonstração conclui e expõe artefatos para download", async
 
   const retry = await fetch(`${app.url}/api/runs/${run.id}/retry`, { method: "POST" });
   assert.equal(retry.status, 409);
+});
+
+test("API aceita documentos por agente e valida conteúdo", async (t) => {
+  const app = await startServer(t);
+
+  const response = await fetch(`${app.url}/api/runs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      goal: "Missão com documentos de apoio",
+      documents: [
+        {
+          role: "research",
+          filename: "briefing.md",
+          content: "# Contexto\n\nFoque em dados primários.",
+        },
+        { role: "writing", filename: "../tom.txt", content: "Tom direto." },
+      ],
+    }),
+  });
+  assert.equal(response.status, 201);
+
+  const { run } = (await response.json()) as {
+    run: {
+      id: string;
+      documents: AgentDocument[];
+    };
+  };
+  assert.equal(run.documents.length, 2);
+  assert.equal(run.documents[0]?.filename, "briefing.md");
+  assert.equal(run.documents[1]?.filename, "tom.txt");
+  assert.equal("content" in (run.documents[0] ?? {}), false);
+
+  const document = run.documents[0];
+  assert.ok(document);
+  const stored = await app.hub.store.readInput(run.id, document);
+  assert.match(stored ?? "", /dados primários/);
+
+  const invalidRole = await fetch(`${app.url}/api/runs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      goal: "Documento com papel inválido",
+      documents: [{ role: "hacker", content: "x" }],
+    }),
+  });
+  assert.equal(invalidRole.status, 400);
+
+  const empty = await fetch(`${app.url}/api/runs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      goal: "Documento vazio",
+      documents: [{ role: "research", content: "   " }],
+    }),
+  });
+  assert.equal(empty.status, 400);
+
+  const tooMany = await fetch(`${app.url}/api/runs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      goal: "Documentos demais",
+      documents: Array.from({ length: 13 }, () => ({ role: "research", content: "x" })),
+    }),
+  });
+  assert.equal(tooMany.status, 400);
+
+  await fetch(`${app.url}/api/runs/${run.id}/cancel`, { method: "POST" });
 });
 
 test("close encerra conexões SSE abertas sem travar o processo", async (t) => {

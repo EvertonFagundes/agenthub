@@ -54,7 +54,7 @@ export const AGENT_PROFILES: Record<Role, AgentProfile> = {
   reviewer: {
     name: "Vega",
     role: "reviewer",
-    tagline: "Protege o padrão de qualidade",
+    tagline: "Exige excelência e devolve o que não está pronto",
     color: "#f87171",
     initials: "VE",
   },

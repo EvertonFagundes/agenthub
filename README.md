@@ -28,7 +28,8 @@ A AgentHub aplica a lógica de uma equipe de verdade:
 - **um propósito compartilhado** — todo mundo recebe o mesmo briefing;
 - **um plano explícito** — tarefas com papéis, dependências e critérios de aceite;
 - **trabalho em paralelo** — especialistas independentes avançam ao mesmo tempo;
-- **controle de qualidade** — um revisor avalia cada entrega e pode pedir correção;
+- **documentos por agente** — anexe briefings, checklists e padrões para o papel que precisa deles;
+- **controle de qualidade** — uma revisora criteriosa exige nota mínima de 85/100 e devolve qualquer entrega abaixo do padrão;
 - **retomada sem perder trabalho** — missões que falham podem ser reiniciadas preservando tarefas e artefatos já aprovados;
 - **consolidação** — um editor transforma peças separadas em um entregável coeso;
 - **observabilidade** — plano, agentes, tarefas, eventos e artefatos ao vivo.
@@ -95,13 +96,21 @@ Cada entrega é salva em `artifacts/<tarefa>.md` antes de ir para revisão.
 
 ### 3. Revisar
 
-Vega compara o artefato com os critérios de aceite e devolve um veredito estruturado:
+Vega aplica um checklist de excelência antes de aprovar qualquer entrega:
+
+- todos os critérios de aceite e restrições do briefing foram cumpridos de forma verificável;
+- há decisões, exemplos, números e evidências, não promessas vagas;
+- fatos têm fonte, origem ou data, ou estão marcados como hipótese;
+- não há placeholders (`TODO`, `TBD`, `FIXME`, `lorem ipsum`, "preencher depois") nem seções vazias;
+- a entrega está pronta para entrar no documento final sem retrabalho.
+
+A nota mínima para aprovação é **85/100**. Se qualquer item falhar, Vega devolve `revise` com 2 a 5 correções concretas, em ordem de impacto. Há ainda um portão determinístico na orquestração: mesmo que o modelo aprove, nota abaixo de 85 ou placeholder obriga o especialista a refazer.
 
 ```json
 {
-  "verdict": "approve",
-  "score": 91,
-  "feedback": "Critérios atendidos. Sugestão opcional: ..."
+  "verdict": "revise",
+  "score": 72,
+  "feedback": "1. Falta fonte nas três métricas de mercado. 2. O plano de canais não define dono nem orçamento."
 }
 ```
 
@@ -120,6 +129,23 @@ O dashboard fala com o servidor por **Server-Sent Events**. A cada transição d
 - quadro Kanban com dependências, tentativas e notas;
 - linha do tempo de eventos;
 - artefatos navegáveis e baixáveis em Markdown.
+
+## Documentos por agente
+
+Além do briefing, você pode anexar arquivos de texto para um agente específico. É útil para passar um padrão editorial à Lumen, um checklist à Vega, um briefing de pesquisa à Nova ou o formato esperado à Orion.
+
+No dashboard, escolha o agente em **Documentos por agente** e clique em **Anexar**. O arquivo é lido no navegador e enviado junto com a missão; o conteúdo entra apenas nos prompts daquele papel:
+
+| Papel | Quando o documento é usado |
+| --- | --- |
+| Planejamento (Atlas) | ao dividir o briefing em tarefas |
+| Pesquisa, Análise, Conteúdo, Execução, Design | na tarefa daquele papel |
+| Revisão (Vega) | como critério adicional ao avaliar entregas |
+| Síntese (Orion) | ao consolidar o entregável final |
+
+Formatos aceitos: `.md`, `.markdown`, `.txt`, `.csv`, `.json`, `.yml`, `.yaml` e `.xml`. Limites: 60.000 caracteres por documento, 12 documentos e 240.000 caracteres no total. PDFs e DOCX ainda não são interpretados; converta para texto antes de anexar.
+
+Os arquivos ficam em `.agenthub/runs/<id>/inputs/<papel>/` e apenas os metadados ficam no `state.json`. Documentos são preservados quando uma missão é reiniciada.
 
 ## Agentes reais
 
@@ -292,6 +318,29 @@ curl -X POST http://127.0.0.1:4317/api/runs \
   -d '{"goal":"Criar um plano de conteúdo para 30 dias","provider":"mock","concurrency":3}'
 ```
 
+Documentos de apoio podem ser enviados no mesmo `POST`, um por papel:
+
+```json
+{
+  "goal": "Criar o plano de lançamento do Saldo",
+  "provider": "mock",
+  "documents": [
+    {
+      "role": "writing",
+      "filename": "tom-de-voz.md",
+      "content": "# Tom de voz\n\nDireto, caloroso e específico. Frases curtas."
+    },
+    {
+      "role": "reviewer",
+      "filename": "checklist.md",
+      "content": "- Toda métrica precisa de um responsável\n- Nenhum dado sem fonte"
+    }
+  ]
+}
+```
+
+O campo `documents` é opcional. Os papéis aceitos são `planner`, `research`, `analysis`, `writing`, `build`, `design`, `reviewer` e `synthesizer`.
+
 ## Arquitetura
 
 ```text
@@ -307,7 +356,8 @@ src/
 │   ├── openai.ts   # provider compatível com /chat/completions
 │   ├── opencode.ts # adaptador CLI para agentes do OpenCode
 │   └── index.ts    # factory e detecção de configuração
-├── store.ts        # state.json e artefatos em disco
+├── store.ts        # state.json, artefatos e documentos de apoio em disco
+├── documents.ts    # validação e limites dos documentos por agente
 ├── config.ts       # variáveis de ambiente e defaults
 ├── version.ts      # versão lida do package.json
 ├── demo.ts         # briefing da demonstração
@@ -323,11 +373,12 @@ public/
 test/
 ├── utils.test.ts   # parser de JSON e utilidades
 ├── config.test.ts  # defaults, portas e concorrência
+├── documents.test.ts # validação e limites dos documentos por agente
 ├── plan.test.ts    # validação de DAG e ciclos
 ├── openai.test.ts  # provider compatível com OpenAI
 ├── opencode.test.ts # parser NDJSON, mapeamento e spawn do CLI
-├── server.test.ts  # API HTTP, estáticos, SSE e encerramento
-└── hub.test.ts     # missão completa, paralelismo e cancelamento
+├── server.test.ts  # API HTTP, estáticos, SSE, documentos e encerramento
+└── hub.test.ts     # missão completa, paralelismo, documentos e cancelamento
 
 docs/
 ├── architecture.md # arquitetura, ciclo de vida, dados e API
@@ -361,12 +412,13 @@ npm run serve
 - extração de JSON com cercas, texto ao redor e chaves em strings;
 - validação de plano, papéis, dependências, ciclos e limite de tarefas;
 - configuração por ambiente: portas inválidas, concorrência fora da faixa e defaults;
+- documentos por agente: validação, limites, injeção no prompt do papel correto e persistência em disco;
 - missão completa com revisão e correção;
 - execução paralela respeitando o limite de concorrência;
 - cancelamento com preservação do estado;
 - retomada de missão falha preservando tarefas aprovadas;
 - reaproveitamento de artefato existente antes de gerar de novo;
-- servidor HTTP: health, estáticos, CSP, validação de briefing, download de artefatos, bloqueio de Host externo e encerramento com SSE aberto;
+- servidor HTTP: health, estáticos, CSP, validação de briefing, documentos, download de artefatos, bloqueio de Host externo e encerramento com SSE aberto;
 - parser NDJSON, tokens, erros e mapeamento de agentes do OpenCode;
 - execução do adaptador do OpenCode com um CLI falso, incluindo stdin.
 
@@ -375,6 +427,7 @@ O GitHub Actions roda `typecheck`, testes e build em cada push para `main`.
 ## Limitações e segurança
 
 - O modo simulação é um **template determinístico**, não inteligência real. Use um modelo para conteúdo de verdade.
+- Documentos de apoio são texto puro: PDF, DOCX e imagens não são interpretados. O conteúdo é incluído no prompt com orçamento limitado e fica salvo localmente em `.agenthub/`.
 - A revisão também é feita por LLM; ela reduz erros, mas não garante correção factual.
 - O provider `opencode` depende do CLI V2 e de agentes `primary`/`all`. Agentes `subagent` puros não são selecionáveis diretamente.
 - Cada chamada do OpenCode abre um processo e uma sessão; uma missão completa pode levar muitos minutos. O timeout é por chamada, não por missão, e o dashboard acompanha o estado por tarefa — não o streaming token a token.

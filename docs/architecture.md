@@ -36,7 +36,8 @@ O fluxo principal é:
 | Servidor HTTP | `src/server.ts` | API REST, stream SSE, arquivos estáticos, cabeçalhos de segurança e download de artefatos. |
 | Orquestrador | `src/engine.ts` | Máquina de estados da missão, scheduler do DAG, revisão, cancelamento, eventos e síntese. |
 | Planejamento | `src/plan.ts` | Plano de contingência e validação/normalização do DAG devolvido pelo planejador. |
-| Prompts | `src/prompts.ts` | Contratos de prompt para planejar, executar, revisar e sintetizar. |
+| Prompts | `src/prompts.ts` | Contratos de prompt para planejar, executar, revisar e sintetizar, incluindo documentos por agente. |
+| Documentos | `src/documents.ts` | Validação, normalização e limites dos documentos de apoio. |
 | Elenco | `src/agents.ts` | Personas, papéis, cores e status dos oito agentes. |
 | Providers | `src/providers/` | Adaptadores para simulação, APIs compatíveis com OpenAI e agentes do OpenCode. |
 | Persistência | `src/store.ts` | `state.json` e artefatos Markdown em disco, com escrita serializada e atômica. |
@@ -48,6 +49,8 @@ O fluxo principal é:
 ### 1. Criação
 
 O briefing é normalizado e validado: objetivo obrigatório (3 a 4.000 caracteres), contexto opcional, restrições, entregáveis e critérios de sucesso. A missão nasce no estado `planning` e recebe um `runId`.
+
+Opcionalmente, o pedido pode incluir **documentos de apoio por papel**. Cada documento é validado, salvo em `inputs/<papel>/<documentId>.md` e registrado no `state.json` apenas com metadados. O conteúdo é lido do disco na hora de montar cada prompt, então reiniciar a missão não perde os documentos.
 
 ### 2. Planejamento
 
@@ -99,29 +102,31 @@ O especialista recebe:
 
 - o briefing compartilhado;
 - sua tarefa, papel e critérios de aceite;
+- os documentos de apoio anexados para o seu papel;
 - os artefatos das tarefas anteriores (limitados para caber no contexto);
 - o feedback da revisão anterior, quando está refazendo.
 
 A entrega é limpa (remove cercas de Markdown que envolvem o documento inteiro) e salva em `artifacts/<task>.md` antes da revisão. O artefato tem versão incrementada a cada tentativa.
 
-Os prompts têm orçamento de contexto: a revisão recebe até 60.000 caracteres por artefato; dependências recebem até 60.000 por artefato e 120.000 no total; a síntese recebe até 60.000 por material e 240.000 no total. Quando um texto excede o orçamento, o prompt inclui um marcador explícito de truncamento para o modelo não confundir o corte com ausência de conteúdo.
+Os prompts têm orçamento de contexto: a revisão recebe até 60.000 caracteres por artefato; dependências recebem até 60.000 por artefato e 120.000 no total; a síntese recebe até 60.000 por material e 240.000 no total. Documentos de apoio recebem até 30.000 caracteres por documento e 90.000 no total. Quando um texto excede o orçamento, o prompt inclui um marcador explícito de truncamento para o modelo não confundir o corte com ausência de conteúdo.
 
 ### 5. Revisão
 
-O papel **Vega** compara o artefato com o briefing e os critérios de aceite. A resposta deve ser JSON:
+O papel **Vega** aplica um checklist de excelência: cobertura dos critérios de aceite, concretude, evidência, profundidade, consistência e ausência de placeholders. A resposta deve ser JSON:
 
 ```json
 {
-  "verdict": "approve",
-  "score": 91,
-  "feedback": "Critérios atendidos. Melhoria opcional: ..."
+  "verdict": "revise",
+  "score": 72,
+  "feedback": "1. Falta fonte nas métricas. 2. O plano não define dono nem orçamento."
 }
 ```
 
-- `approve`: a tarefa vira `done` e pode liberar dependentes.
-- `revise`: o especialista recebe o feedback e tenta novamente.
+- `approve`: exige nota **mínima de 85/100** e todos os itens do checklist aprovados.
+- `revise`: o especialista recebe as correções e tenta novamente.
+- **Portão determinístico:** mesmo que o modelo responda `approve`, nota abaixo de 85 ou placeholder (`TODO`, `TBD`, `FIXME`, `lorem ipsum`, "preencher depois") é convertida em `revise` com um evento `review.gate`.
 - O limite é de **3 tentativas**. Se não houver aprovação, a tarefa falha.
-- Se o revisor ficar indisponível após as tentativas, a tarefa segue com aprovação condicional e um aviso explícito no relatório.
+- Se o revisor ficar indisponível após as tentativas, a tarefa segue com aprovação condicional e um aviso explícito no relatório. Esse fallback não passa pelo portão.
 
 ### 6. Síntese
 
@@ -146,6 +151,11 @@ Cada missão vive em:
 └── runs/
     └── <runId>/
         ├── state.json
+        ├── inputs/
+        │   ├── planner/
+        │   │   └── <documentId>.md
+        │   └── research/
+        │       └── <documentId>.md
         └── artifacts/
             ├── t1.md
             ├── t2.md
@@ -153,7 +163,7 @@ Cada missão vive em:
             └── report.md
 ```
 
-- `state.json` guarda briefing, status, tarefas, agentes, eventos, artefatos e estatísticas.
+- `state.json` guarda briefing, status, documentos (metadados), tarefas, agentes, eventos, artefatos e estatísticas.
 - A escrita usa arquivo temporário + `rename`, com fila por missão, para evitar JSON truncado.
 - Nomes de arquivo e ids são validados contra travessia de diretório.
 - Não há banco de dados. Para apagar uma missão, basta remover a pasta.
@@ -165,12 +175,14 @@ Cada missão vive em:
 | --- | --- | --- |
 | `GET` | `/api/health` | Status, providers disponíveis e defaults. |
 | `GET` | `/api/runs` | Histórico resumido. |
-| `POST` | `/api/runs` | Cria uma missão ou a demonstração (`{"demo":true}`). |
+| `POST` | `/api/runs` | Cria uma missão com briefing e documentos opcionais, ou a demonstração (`{"demo":true}`). |
 | `GET` | `/api/runs/:id` | Estado completo. |
 | `GET` | `/api/runs/:id/events` | Stream SSE com o estado a cada transição. |
 | `GET` | `/api/runs/:id/artifacts/:artifactId` | Conteúdo do artefato; `?download=1` força download. |
 | `POST` | `/api/runs/:id/cancel` | Cancela a missão. |
 | `POST` | `/api/runs/:id/retry` | Reinicia uma missão falha ou cancelada preservando o trabalho aprovado. |
+
+O corpo de `POST /api/runs` aceita `goal`, `context`, `constraints`, `deliverables`, `successCriteria`, `provider`, `model`, `concurrency` e `documents`. Cada item de `documents` tem `role`, `filename` e `content`; os limites são 60.000 caracteres por documento, 12 documentos e 240.000 no total. Conteúdo binário é rejeitado.
 
 ### Retomada
 

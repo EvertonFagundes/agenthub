@@ -9,8 +9,8 @@
       content="Um objetivo, um plano, vários especialistas. Central de trabalho local para equipes de agentes de IA."
     />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=20261130" />
-    <script src="/app.js?v=20261201" defer></script>
+    <link rel="stylesheet" href="/styles.css?v=20261202" />
+    <script src="/app.js?v=20261202" defer></script>
   </head>
   <body>
     <div class="background-grid" aria-hidden="true"></div>
@@ -70,6 +70,37 @@
                 placeholder="Público, restrições, prazo, tom de voz…"
               ></textarea>
             </label>
+
+            <div class="field doc-field">
+              <span class="field-label">Documentos por agente <em>opcional</em></span>
+              <div class="doc-controls">
+                <select id="doc-role" aria-label="Agente que vai ler o documento">
+                  <option value="planner">Atlas · Planejamento</option>
+                  <option value="research">Nova · Pesquisa</option>
+                  <option value="analysis">Kepler · Análise</option>
+                  <option value="writing">Lumen · Conteúdo</option>
+                  <option value="build">Forge · Execução</option>
+                  <option value="design">Iris · Design &amp; UX</option>
+                  <option value="reviewer">Vega · Revisão</option>
+                  <option value="synthesizer">Orion · Síntese</option>
+                </select>
+                <label class="button button-ghost button-small doc-attach">
+                  Anexar
+                  <input
+                    id="doc-files"
+                    class="sr-only"
+                    type="file"
+                    multiple
+                    accept=".md,.markdown,.txt,.csv,.json,.yml,.yaml,.xml,text/*"
+                  />
+                </label>
+              </div>
+              <div id="doc-list" class="doc-list" aria-live="polite"></div>
+              <p id="doc-hint" class="doc-hint">
+                Arquivos de texto até 60 KB cada, 12 por missão. O conteúdo vai apenas
+                para o agente escolhido.
+              </p>
+            </div>
 
             <div class="field-row">
               <label class="field">
@@ -193,6 +224,7 @@
               </div>
               <h1 id="mission-goal"></h1>
               <p id="mission-context" class="mission-context muted"></p>
+              <div id="mission-docs" class="mission-docs hidden"></div>
             </div>
             <div class="mission-actions">
               <button id="retry-btn" class="button button-primary button-small hidden" type="button">

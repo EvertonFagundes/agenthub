@@ -5,6 +5,7 @@ import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AppConfig } from "./config.js";
 import { DEMO_BRIEFING } from "./demo.js";
+import { DocumentError, normalizeDocumentInputs } from "./documents.js";
 import { Hub } from "./engine.js";
 import { providerAvailability, isSupportedProvider } from "./providers/index.js";
 import { RunStore } from "./store.js";
@@ -323,6 +324,14 @@ async function handleRequest(
     const context =
       typeof body.context === "string" ? body.context.trim().slice(0, 8000) : undefined;
 
+    let documents: ReturnType<typeof normalizeDocumentInputs>;
+    try {
+      documents = normalizeDocumentInputs(body.documents);
+    } catch (error) {
+      if (error instanceof DocumentError) throw new HttpError(400, error.message);
+      throw error;
+    }
+
     const run = await hub.startRun(
       {
         goal,
@@ -332,6 +341,7 @@ async function handleRequest(
         successCriteria: stringList(body.successCriteria),
       },
       { provider, model, concurrency },
+      documents,
     );
 
     sendJson(res, 201, { run });

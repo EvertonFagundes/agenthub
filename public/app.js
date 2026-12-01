@@ -26,6 +26,28 @@ const ROLE_COLORS = {
   synthesizer: "#60a5fa",
 };
 
+const AGENT_NAMES = {
+  planner: "Atlas",
+  research: "Nova",
+  analysis: "Kepler",
+  writing: "Lumen",
+  build: "Forge",
+  design: "Iris",
+  reviewer: "Vega",
+  synthesizer: "Orion",
+};
+
+const DOC_LIMITS = {
+  maxDocuments: 12,
+  maxCharsPerDocument: 60_000,
+  maxTotalChars: 240_000,
+  maxFilenameLength: 160,
+};
+
+const DOC_EXTENSIONS = /\.(md|markdown|txt|csv|json|ya?ml|xml)$/i;
+
+const MIN_APPROVAL_SCORE = 85;
+
 const RUN_STATUS = {
   planning: "planejando",
   running: "em execução",
@@ -64,6 +86,7 @@ const app = {
   artifactCache: new Map(),
   starting: false,
   toastTimer: null,
+  documents: [],
 };
 
 function escapeHtml(value) {
@@ -122,6 +145,139 @@ function formatElapsed(startedAt, finishedAt) {
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+const DEFAULT_DOC_HINT =
+  "Arquivos de texto até 60 KB cada, 12 por missão. O conteúdo vai apenas para o agente escolhido.";
+
+function setDocHint(message, isError = false) {
+  const hint = $("#doc-hint");
+  if (!hint) return;
+  hint.textContent = message;
+  hint.classList.toggle("error", isError);
+}
+
+function renderDocumentList() {
+  const list = $("#doc-list");
+  if (!list) return;
+
+  if (!app.documents.length) {
+    list.innerHTML = "";
+    return;
+  }
+
+  list.innerHTML = app.documents
+    .map((doc) => {
+      const tone = safeColor(ROLE_COLORS[doc.role]);
+      const agent = AGENT_NAMES[doc.role] ?? roleLabel(doc.role);
+      return `
+        <div class="doc-item">
+          <span class="doc-badge" style="--tone: ${tone}" aria-hidden="true">${escapeHtml(initials(agent))}</span>
+          <span class="doc-copy">
+            <span class="doc-name" title="${escapeHtml(doc.filename)}">${escapeHtml(doc.filename)}</span>
+            <span class="doc-meta">${escapeHtml(agent)} · ${escapeHtml(roleLabel(doc.role))} · ${escapeHtml(formatBytes(doc.bytes))}</span>
+          </span>
+          <button type="button" class="doc-remove" data-doc-remove="${escapeHtml(doc.id)}" aria-label="Remover ${escapeHtml(doc.filename)}">×</button>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function documentId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `doc_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+}
+
+async function addDocuments(fileList, role) {
+  const files = [...(fileList ?? [])];
+  if (!files.length) return;
+
+  let totalChars = app.documents.reduce((sum, doc) => sum + doc.content.length, 0);
+  let added = 0;
+  let hadError = false;
+
+  for (const file of files) {
+    if (app.documents.length >= DOC_LIMITS.maxDocuments) {
+      setDocHint(`Limite de ${DOC_LIMITS.maxDocuments} documentos por missão atingido.`, true);
+      hadError = true;
+      break;
+    }
+    if (!DOC_EXTENSIONS.test(file.name)) {
+      setDocHint(`"${file.name}" não é texto. Use .md, .txt, .csv, .json, .yml ou .xml.`, true);
+      hadError = true;
+      continue;
+    }
+
+    let content;
+    try {
+      content = (await file.text()).replace(/^\uFEFF/, "");
+    } catch {
+      setDocHint(`Não foi possível ler "${file.name}".`, true);
+      hadError = true;
+      continue;
+    }
+
+    if (!content.trim()) {
+      setDocHint(`"${file.name}" está vazio.`, true);
+      hadError = true;
+      continue;
+    }
+    if (content.includes("\u0000")) {
+      setDocHint(`"${file.name}" parece binário. Envie apenas texto.`, true);
+      hadError = true;
+      continue;
+    }
+    if (content.length > DOC_LIMITS.maxCharsPerDocument) {
+      setDocHint(`"${file.name}" tem mais de 60.000 caracteres. Divida o arquivo.`, true);
+      hadError = true;
+      continue;
+    }
+    if (totalChars + content.length > DOC_LIMITS.maxTotalChars) {
+      setDocHint("O total de documentos passou de 240.000 caracteres. Remova algum arquivo.", true);
+      hadError = true;
+      break;
+    }
+
+    app.documents.push({
+      id: documentId(),
+      role,
+      filename: file.name.slice(0, DOC_LIMITS.maxFilenameLength),
+      content,
+      bytes: new Blob([content]).size,
+    });
+    totalChars += content.length;
+    added += 1;
+  }
+
+  renderDocumentList();
+  if (added > 0 && !hadError) {
+    setDocHint(
+      `${app.documents.length} documento(s) de apoio anexado(s). O conteúdo será enviado ao agente selecionado.`,
+    );
+  }
+}
+
+function clearDocuments() {
+  app.documents = [];
+  renderDocumentList();
+  setDocHint(DEFAULT_DOC_HINT);
+}
+
+function renderMissionDocuments(state) {
+  const box = $("#mission-docs");
+  if (!box) return;
+
+  const documents = Array.isArray(state.documents) ? state.documents : [];
+  box.classList.toggle("hidden", documents.length === 0);
+  box.innerHTML = documents
+    .map((doc) => {
+      const agent = AGENT_NAMES[doc.role] ?? roleLabel(doc.role);
+      return `<span class="doc-chip" title="${escapeHtml(doc.filename)} · ${escapeHtml(formatBytes(doc.bytes))}"><span class="doc-chip-role">${escapeHtml(agent)}</span>${escapeHtml(doc.filename)}</span>`;
+    })
+    .join("");
 }
 
 function agentColor(state, role) {
@@ -616,6 +772,8 @@ function renderMission(state) {
   providerPill.textContent = `${state.provider} · ${state.model} · ${state.concurrency}×`;
   providerPill.classList.remove("hidden");
 
+  renderMissionDocuments(state);
+
   const terminal = isTerminal(state.status);
   $("#cancel-btn").classList.toggle("hidden", terminal);
   const canRetry = state.status === "failed" || state.status === "cancelled";
@@ -1051,8 +1209,15 @@ function taskMarkdown(task) {
 
   if (task.review) {
     lines.push("", "## Revisão", "");
-    lines.push(`**Nota:** ${task.review.score}/100 · **Veredito:** ${task.review.verdict === "approve" ? "aprovado" : "revisar"}`);
+    lines.push(
+      `**Nota:** ${task.review.score}/100 · **Mínimo para aprovação:** ${MIN_APPROVAL_SCORE}/100 · **Veredito:** ${task.review.verdict === "approve" ? "aprovado" : "revisar"}`,
+    );
     lines.push("", task.review.feedback);
+  } else {
+    lines.push(
+      "",
+      `**Padrão de aprovação:** ${MIN_APPROVAL_SCORE}/100 ou mais, com todos os critérios de aceite comprovados e sem placeholders.`,
+    );
   }
 
   if (task.error) {
@@ -1071,11 +1236,13 @@ async function startMission(payload) {
   const startButton = $("#start-btn");
   const demoButton = $("#demo-btn");
   const emptyDemo = $("#empty-demo-btn");
+  const docRole = $("#doc-role");
+  const docFiles = $("#doc-files");
   const hint = $("#form-hint");
   const buttonText = startButton?.textContent;
 
-  for (const button of [startButton, demoButton, emptyDemo]) {
-    if (button) button.disabled = true;
+  for (const control of [startButton, demoButton, emptyDemo, docRole, docFiles]) {
+    if (control) control.disabled = true;
   }
   if (startButton) startButton.textContent = "Criando missão…";
   if (hint) {
@@ -1094,6 +1261,7 @@ async function startMission(payload) {
 
     $("#goal").value = "";
     $("#context").value = "";
+    if (!payload.demo) clearDocuments();
     upsertSummary(data.run);
     renderRunList();
     await openRun(data.run.id);
@@ -1111,8 +1279,8 @@ async function startMission(payload) {
     toast(message, "error");
   } finally {
     app.starting = false;
-    for (const button of [startButton, demoButton, emptyDemo]) {
-      if (button) button.disabled = false;
+    for (const control of [startButton, demoButton, emptyDemo, docRole, docFiles]) {
+      if (control) control.disabled = false;
     }
     if (startButton && buttonText) startButton.textContent = buttonText;
   }
@@ -1238,6 +1406,14 @@ function bindEvents() {
       payload.model = $("#model").value.trim() || undefined;
     }
 
+    if (app.documents.length) {
+      payload.documents = app.documents.map(({ role, filename, content }) => ({
+        role,
+        filename,
+        content,
+      }));
+    }
+
     void startMission(payload);
   });
 
@@ -1253,6 +1429,25 @@ function bindEvents() {
   $("#new-mission-btn")?.addEventListener("click", focusMissionForm);
 
   $("#provider")?.addEventListener("change", syncProviderFields);
+
+  $("#doc-files")?.addEventListener("change", (event) => {
+    const input = event.target;
+    const role = $("#doc-role")?.value ?? "planner";
+    void addDocuments(input.files, role);
+    input.value = "";
+  });
+
+  $("#doc-list")?.addEventListener("click", (event) => {
+    const remove = event.target.closest("[data-doc-remove]");
+    if (!remove) return;
+    app.documents = app.documents.filter((doc) => doc.id !== remove.dataset.docRemove);
+    renderDocumentList();
+    setDocHint(
+      app.documents.length
+        ? `${app.documents.length} documento(s) de apoio anexado(s).`
+        : DEFAULT_DOC_HINT,
+    );
+  });
 
   $("#refresh-runs-btn")?.addEventListener("click", () => void loadRuns());
 
@@ -1335,6 +1530,8 @@ function bindEvents() {
 async function init() {
   bindEvents();
   setConnection("idle");
+  renderDocumentList();
+  setDocHint(DEFAULT_DOC_HINT);
 
   await Promise.all([loadHealth(), loadRuns()]);
 

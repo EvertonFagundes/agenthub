@@ -1,12 +1,15 @@
 import { createAgentRoster } from "./agents.js";
+import { normalizeDocumentInputs } from "./documents.js";
 import { defaultPlan, normalizePlan } from "./plan.js";
 import {
+  MIN_APPROVAL_SCORE,
   plannerMessages,
   reviewMessages,
   synthesisMessages,
   taskMessages,
   type DependencyArtifact,
   type PromptPair,
+  type SupportDocument,
 } from "./prompts.js";
 import { createProvider } from "./providers/index.js";
 import type {
@@ -17,6 +20,7 @@ import type {
 } from "./providers/types.js";
 import { RunStore } from "./store.js";
 import type {
+  AgentDocument,
   AgentInfo,
   Artifact,
   Briefing,
@@ -74,6 +78,57 @@ function isAbortError(error: unknown): boolean {
   );
 }
 
+const PLACEHOLDER_PATTERNS: Array<{ label: string; pattern: RegExp }> = [
+  { label: "TODO", pattern: /\bTODO\b/ },
+  { label: "TBD", pattern: /\bTBD\b/ },
+  { label: "FIXME", pattern: /\bFIXME\b/ },
+  { label: "lorem ipsum", pattern: /\blorem\s+ipsum\b/i },
+  { label: "preencher depois", pattern: /\bpreencher\s+depois\b/i },
+];
+
+/** Marcadores que denunciam entrega inacabada. Exportado para testes. */
+export function findPlaceholders(content: string): string[] {
+  return PLACEHOLDER_PATTERNS.filter(({ pattern }) => pattern.test(content)).map(
+    ({ label }) => label,
+  );
+}
+
+/**
+ * Portão determinístico: mesmo que o revisor aprove, uma nota abaixo do mínimo
+ * ou um placeholder obrigam retrabalho. O fallback de revisor indisponível não
+ * passa por aqui.
+ */
+function applyReviewGate(
+  review: ReviewResult,
+  artifact: string,
+): { review: ReviewResult; blocked: boolean } {
+  if (review.verdict !== "approve") return { review, blocked: false };
+
+  const problems: string[] = [];
+  if (review.score < MIN_APPROVAL_SCORE) {
+    problems.push(`nota ${review.score}/100 abaixo do mínimo ${MIN_APPROVAL_SCORE}`);
+  }
+
+  const placeholders = findPlaceholders(artifact);
+  if (placeholders.length > 0) {
+    problems.push(`placeholders pendentes (${placeholders.join(", ")})`);
+  }
+
+  if (problems.length === 0) return { review, blocked: false };
+
+  return {
+    blocked: true,
+    review: {
+      ...review,
+      verdict: "revise",
+      feedback: truncate(
+        `Aprovação bloqueada pelo controle de qualidade: ${problems.join("; ")}. Corrija os pontos e reenvie.${review.feedback ? ` Revisor: ${review.feedback}` : ""}`,
+        1200,
+      ),
+    },
+  };
+}
+
 function normalizeBriefing(briefing: Briefing): Briefing {
   const cleanList = (items?: string[]): string[] | undefined => {
     const clean = (items ?? []).map((item) => item.trim()).filter(Boolean);
@@ -112,6 +167,9 @@ export class Hub {
     for (const summary of summaries) {
       const state = await this.store.load(summary.id);
       if (!state) continue;
+
+      // Compatibilidade com missões criadas antes dos documentos de apoio.
+      state.documents ??= [];
 
       if (!isTerminal(state.status)) {
         state.status = "failed";
@@ -182,7 +240,11 @@ export class Hub {
     });
   }
 
-  async startRun(briefingInput: Briefing, options: RunOptions): Promise<RunState> {
+  async startRun(
+    briefingInput: Briefing,
+    options: RunOptions,
+    documentsInput: unknown = [],
+  ): Promise<RunState> {
     const briefing = normalizeBriefing(briefingInput);
     if (briefing.goal.length < 3) {
       throw new Error("O objetivo da missão precisa ter pelo menos 3 caracteres.");
@@ -192,9 +254,25 @@ export class Hub {
     }
     if (!WORKER_ROLES.length) throw new Error("Nenhum papel de trabalho configurado.");
 
+    const normalizedDocuments = normalizeDocumentInputs(documentsInput);
+
     const provider = this.providerFactory(options.provider, options.model);
     const id = uid("run");
     const concurrency = Math.max(1, Math.min(6, Math.round(options.concurrency) || 3));
+
+    const documents: AgentDocument[] = [];
+    for (const document of normalizedDocuments) {
+      const metadata: AgentDocument = {
+        id: uid("doc"),
+        role: document.role,
+        filename: document.filename,
+        title: document.title,
+        bytes: 0,
+        createdAt: nowIso(),
+      };
+      const bytes = await this.store.writeInput(id, metadata, document.content);
+      documents.push({ ...metadata, bytes });
+    }
 
     const state: RunState = {
       id,
@@ -204,6 +282,7 @@ export class Hub {
       model: provider.model,
       concurrency,
       startedAt: nowIso(),
+      documents,
       tasks: [],
       agents: createAgentRoster(),
       events: [],
@@ -224,6 +303,15 @@ export class Hub {
       `Missão criada. Até ${concurrency} tarefas podem rodar em paralelo.`,
       "info",
     );
+    if (documents.length > 0) {
+      const roles = [...new Set(documents.map((document) => document.role))].length;
+      this.emit(
+        state,
+        "run.documents",
+        `${documents.length} documento(s) de apoio anexado(s) para ${roles} agente(s).`,
+        "info",
+      );
+    }
     this.runs.set(id, state);
 
     const controller = new AbortController();
@@ -556,11 +644,12 @@ export class Hub {
 
     let plan = null as ReturnType<typeof normalizePlan>;
     let providerFailure: unknown = null;
+    const documents = await this.documentsFor(state, "planner");
 
     for (let attempt = 1; attempt <= 2 && !plan; attempt += 1) {
       this.ensureActive(signal);
       try {
-        const prompt = plannerMessages(state.briefing);
+        const prompt = plannerMessages(state.briefing, documents);
         const result = await provider.complete({
           ...prompt,
           meta: { kind: "plan", goal: state.briefing.goal },
@@ -730,6 +819,7 @@ export class Hub {
 
     try {
       const dependencies = await this.collectDependencies(state, task);
+      const documents = await this.documentsFor(state, task.role);
 
       while (true) {
         this.ensureActive(signal);
@@ -748,7 +838,7 @@ export class Hub {
         );
         this.publish(state);
 
-        const prompt = taskMessages(state.briefing, task, dependencies, feedback);
+        const prompt = taskMessages(state.briefing, task, dependencies, feedback, documents);
         const result = await this.completeWithRetry(
           state,
           provider,
@@ -899,11 +989,12 @@ export class Hub {
 
     task.status = "reviewing";
     let review: ReviewResult | null = null;
+    const documents = await this.documentsFor(state, "reviewer");
 
     for (let attempt = 1; attempt <= 2 && !review; attempt += 1) {
       this.ensureActive(signal);
       try {
-        const prompt = reviewMessages(state.briefing, task, artifact);
+        const prompt = reviewMessages(state.briefing, task, artifact, documents);
         const result = await provider.complete({
           ...prompt,
           meta: {
@@ -950,6 +1041,19 @@ export class Hub {
                 : "Refaça com mais especificidade e critérios verificáveis.",
           reviewedAt: nowIso(),
         };
+
+        const gate = applyReviewGate(review, artifact);
+        if (gate.blocked) {
+          review = gate.review;
+          this.emit(
+            state,
+            "review.gate",
+            `O controle de qualidade bloqueou a aprovação de "${task.title}": ${truncate(gate.review.feedback, 240)}`,
+            "warn",
+            { taskId: task.id, agentId: reviewer.id },
+          );
+          this.publish(state);
+        }
       } catch (error) {
         if (signal.aborted || isAbortError(error)) throw new CancelledError();
         if (attempt < 2) {
@@ -1008,6 +1112,18 @@ export class Hub {
     }
 
     return dependencies;
+  }
+
+  private async documentsFor(state: RunState, role: Role): Promise<SupportDocument[]> {
+    const documents = (state.documents ?? []).filter((document) => document.role === role);
+    const result: SupportDocument[] = [];
+
+    for (const document of documents) {
+      const content = await this.store.readInput(state.id, document);
+      if (content) result.push({ filename: document.filename, content });
+    }
+
+    return result;
   }
 
   private upsertArtifact(
@@ -1079,9 +1195,10 @@ export class Hub {
     this.ensureActive(signal);
 
     let finalContent: string;
+    const documents = await this.documentsFor(state, "synthesizer");
 
     try {
-      const prompt = synthesisMessages(state.briefing, sections);
+      const prompt = synthesisMessages(state.briefing, sections, documents);
       const result = await this.completeWithRetry(
         state,
         provider,
