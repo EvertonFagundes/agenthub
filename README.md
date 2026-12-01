@@ -184,7 +184,21 @@ Pré-requisitos:
 - OpenCode V2 instalado e autenticado (`opencode --version`);
 - um agente `primary` ou `all` para cada papel que você quer usar. Agentes `subagent` puros não podem ser selecionados diretamente pelo `opencode run --agent`.
 
-O jeito mais rápido é usar um único agente para todos os papéis:
+Este repositório já vem com os oito agentes em `.opencode/agents/` e um perfil de ambiente em `.env.opencode`. Para subir o dashboard já com OpenCode:
+
+```powershell
+npm run serve:opencode
+```
+
+O seletor **OpenCode (agentes locais)** aparece habilitado. Para rodar uma missão pela CLI:
+
+```powershell
+npm run mission:opencode -- "Criar um guia de rotina para freelancers"
+```
+
+O perfil usa concorrência 2 e timeout de 15 minutos por chamada. Para usar seus próprios agentes, edite `AGENTHUB_OPENCODE_AGENTS` em `.env.opencode` ou exporte as variáveis no terminal.
+
+O jeito mais rápido com um agente existente é usar o mesmo agente para todos os papéis:
 
 ```powershell
 $env:AGENTHUB_OPENCODE_AGENT = "plan"

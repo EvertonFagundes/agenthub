@@ -58,6 +58,22 @@ Agentes com `mode: subagent` rodam apenas como filhos de outro agente e **não p
 
 ## Configuração rápida
 
+### Setup já incluído neste repositório
+
+Os oito agentes de exemplo já estão em `.opencode/agents/` e o arquivo `.env.opencode` mapeia cada papel para o agente correspondente. O script carrega esse arquivo sem alterar o resto do seu ambiente:
+
+```powershell
+npm run serve:opencode
+```
+
+Para uma missão pela CLI:
+
+```powershell
+npm run mission:opencode -- "Criar um guia de rotina para freelancers"
+```
+
+O perfil usa concorrência 2, `AGENTHUB_OPENCODE_TIMEOUT_MS=900000` e os ids `agenthub-atlas`, `agenthub-nova`, `agenthub-kepler`, `agenthub-lumen`, `agenthub-forge`, `agenthub-iris`, `agenthub-vega` e `agenthub-orion`.
+
 ### Um agente para todos os papéis
 
 Use esta opção para testar o fluxo com um único agente:

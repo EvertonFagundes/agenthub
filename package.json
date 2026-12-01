@@ -25,6 +25,8 @@
     "demo": "tsx src/cli.ts demo",
     "mission": "tsx src/cli.ts run",
     "serve": "tsx src/cli.ts serve",
+    "serve:opencode": "tsx --env-file=.env.opencode src/cli.ts serve",
+    "mission:opencode": "tsx --env-file=.env.opencode src/cli.ts run",
     "list": "tsx src/cli.ts list",
     "test": "tsx --test test/utils.test.ts test/config.test.ts test/documents.test.ts test/plan.test.ts test/prompts.test.ts test/hub.test.ts test/server.test.ts test/openai.test.ts test/opencode.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
