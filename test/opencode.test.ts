@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -239,4 +239,21 @@ process.exit(1);
     }),
     /modelo indisponível/,
   );
+});
+
+test("perfil Python habilita ferramentas e restringe escrita à workspace", async () => {
+  const agent = await readFile(
+    new URL("../.opencode/agents/agenthub-python.md", import.meta.url),
+    "utf8",
+  );
+  assert.match(agent, /mode: primary/);
+  assert.match(agent, /resource: "\.agenthub\/workspace\/\*"/);
+  assert.match(agent, /resource: "python\*"/);
+  assert.match(agent, /resource: "ffmpeg\*"/);
+  assert.match(agent, /\.agenthub\/workspace\//);
+
+  const profile = await readFile(new URL("../.env.opencode-python", import.meta.url), "utf8");
+  assert.match(profile, /AGENTHUB_OPENCODE_ALLOW_TOOLS=true/);
+  assert.match(profile, /"build":"agenthub-python"/);
+  assert.match(profile, /AGENTHUB_CONCURRENCY=1/);
 });

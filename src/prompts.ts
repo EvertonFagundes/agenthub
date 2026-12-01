@@ -119,6 +119,7 @@ Regras obrigatórias:
 - "dependsOn" deve referenciar apenas ids de outras tarefas do plano.
 - Maximize o paralelismo: só crie dependência quando a tarefa realmente precisar do resultado anterior.
 - Cada tarefa deve produzir um artefato Markdown completo e publicável, com as seções, exemplos, tabelas e evidências necessários.
+- Quando a missão pedir arquivos reais (imagens, vídeos, áudio), crie tarefas com o papel build e especifique quantidade, formato, dimensões/duração e caminho de saída em .agenthub/workspace/.
 - Critérios de aceite devem ser testáveis: descreva o que precisa existir na entrega e como verificar. Nunca use "bom", "claro", "completo" ou "criativo" como critério isolado.
 - Cada tarefa deve declarar na descrição o que deve ser entregue, as seções obrigatórias e a evidência esperada (dados, fontes, exemplos, checklist).
 - Nenhuma tarefa pode produzir rascunho, esqueleto, índice ou recomendação genérica; a saída deve estar pronta para entrar no documento final.
@@ -244,6 +245,7 @@ Regras de decisão:
 - Aprove somente com nota mínima ${MIN_APPROVAL_SCORE} e com TODOS os itens do checklist aprovados.
 - Se qualquer item falhar, o veredito é "revise", mesmo que a maior parte esteja boa.
 - Placeholder, seção vazia, critério não demonstrável ou fato sem origem obrigam "revise".
+- Se a tarefa exigir arquivos reais, o relatório precisa listar caminho, formato, dimensões/duração e como reproduzir; sem isso, "revise".
 - No feedback de revise, liste de 2 a 5 correções concretas em ordem de impacto: o que falta, onde e como corrigir. Não elogie e não peça "melhorar" de forma genérica.
 - Se o artefato estiver marcado como truncado, avalie apenas o trecho visível e registre isso. Nunca reprove uma entrega apenas porque o texto termina em um marcador de corte: o conteúdo pode existir no original.
 - Documentos de apoio são critérios adicionais: a entrega só pode ser aprovada se os respeitar.
@@ -289,6 +291,7 @@ Diretrizes:
 - Elimine repetições, resolva inconsistências e conecte as seções.
 - Preserve o que é específico e acionável; corte o que for genérico.
 - Inclua riscos, critérios de sucesso e próximos passos.
+- Se houver arquivos gerados, inclua uma seção "Arquivos gerados" com caminho, formato e instruções de uso.
 - Escreva no nível de um sócio de consultoria: cada seção precisa de uma tese, evidências e implicações práticas. Nada de frases de efeito ou enchimento.
 - Se dois materiais divergirem, escolha a versão mais bem sustentada e registre a decisão.
 - Não invente novos fatos que não estejam nos artefatos.

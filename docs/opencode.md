@@ -60,7 +60,7 @@ Agentes com `mode: subagent` rodam apenas como filhos de outro agente e **não p
 
 ### Setup já incluído neste repositório
 
-Os oito agentes de exemplo já estão em `.opencode/agents/` e o arquivo `.env.opencode` mapeia cada papel para o agente correspondente. O script carrega esse arquivo sem alterar o resto do seu ambiente:
+Os nove agentes de exemplo já estão em `.opencode/agents/` e o arquivo `.env.opencode` mapeia cada papel para o agente correspondente. O script carrega esse arquivo sem alterar o resto do seu ambiente:
 
 ```powershell
 npm run serve:opencode
@@ -73,6 +73,22 @@ npm run mission:opencode -- "Criar um guia de rotina para freelancers"
 ```
 
 O perfil usa concorrência 2, `AGENTHUB_OPENCODE_TIMEOUT_MS=900000` e os ids `agenthub-atlas`, `agenthub-nova`, `agenthub-kepler`, `agenthub-lumen`, `agenthub-forge`, `agenthub-iris`, `agenthub-vega` e `agenthub-orion`.
+
+### Gerar imagens e vídeos com Python
+
+O arquivo `.env.opencode-python` ativa o perfil de execução: os papéis de trabalho usam o agente **agenthub-python**, enquanto planejamento, revisão e síntese continuam somente texto.
+
+```powershell
+npm run serve:python
+npm run mission:python -- "Criar 3 imagens e um vídeo de 10s para o lançamento"
+```
+
+- Concorrência 1 e `AGENTHUB_OPENCODE_ALLOW_TOOLS=true`.
+- Os arquivos ficam em `.agenthub/workspace/<tarefa>/`.
+- O agente pode rodar `python`, `py`, `pip`, `ffmpeg`, `ffprobe` e `cd`.
+- A escrita é limitada a `.agenthub/workspace/`; os demais agentes continuam sem edição e sem shell.
+- O relatório da tarefa lista caminho, formato, dimensões/duração e comando de reprodução. Os binários não entram na lista de artefatos do dashboard.
+- Não é um sandbox: Python tem acesso à rede e ao filesystem do usuário. Rode apenas missões confiáveis.
 
 ### Um agente para todos os papéis
 
@@ -150,7 +166,7 @@ A opção **OpenCode (agentes locais)** aparece habilitada no formulário de nov
 
 ## Agentes prontos para usar
 
-O diretório [`examples/opencode/agents`](../examples/opencode/agents) contém oito agentes de exemplo, um por papel, com permissões somente leitura:
+O diretório [`examples/opencode/agents`](../examples/opencode/agents) contém nove agentes de exemplo: oito perfis de papel somente leitura e um executor Python com permissões restritas ao workspace.
 
 ```text
 examples/opencode/agents/
@@ -161,7 +177,8 @@ examples/opencode/agents/
 ├── agenthub-forge.md
 ├── agenthub-iris.md
 ├── agenthub-vega.md
-└── agenthub-orion.md
+├── agenthub-orion.md
+└── agenthub-python.md
 ```
 
 Copie os arquivos para um destes locais:

@@ -184,7 +184,7 @@ Pré-requisitos:
 - OpenCode V2 instalado e autenticado (`opencode --version`);
 - um agente `primary` ou `all` para cada papel que você quer usar. Agentes `subagent` puros não podem ser selecionados diretamente pelo `opencode run --agent`.
 
-Este repositório já vem com os oito agentes em `.opencode/agents/` e um perfil de ambiente em `.env.opencode`. Para subir o dashboard já com OpenCode:
+Este repositório já vem com os nove agentes em `.opencode/agents/` e dois perfis de ambiente: `.env.opencode` (somente texto) e `.env.opencode-python` (execução de Python). Para subir o dashboard já com OpenCode:
 
 ```powershell
 npm run serve:opencode
@@ -197,6 +197,21 @@ npm run mission:opencode -- "Criar um guia de rotina para freelancers"
 ```
 
 O perfil usa concorrência 2 e timeout de 15 minutos por chamada. Para usar seus próprios agentes, edite `AGENTHUB_OPENCODE_AGENTS` em `.env.opencode` ou exporte as variáveis no terminal.
+
+### Gerar imagens e vídeos com Python
+
+O perfil `python` usa o agente **agenthub-python** para as tarefas de trabalho: ele pode executar Python, instalar dependências com `pip` e chamar FFmpeg. Planejamento, revisão e síntese continuam somente texto.
+
+```powershell
+npm run serve:python
+
+# ou uma missão direta
+npm run mission:python -- "Criar 3 imagens e um vídeo de 10s para o lançamento"
+```
+
+Os arquivos são salvos em `.agenthub/workspace/<tarefa>/`. O dashboard mostra o relatório Markdown com caminho, formato, dimensões/duração e comando para reproduzir; os binários não aparecem como artefatos do dashboard.
+
+Pré-requisitos: Python no PATH e as bibliotecas usadas (Pillow, MoviePy, imageio) mais FFmpeg. O perfil usa concorrência 1 para evitar disputa pelo workspace. As permissões limitam a escrita a `.agenthub/workspace/` e o shell a `python`, `py`, `pip`, `ffmpeg`, `ffprobe` e `cd`, mas **não é um sandbox**: o código Python pode acessar rede e arquivos. Rode apenas missões confiáveis.
 
 O jeito mais rápido com um agente existente é usar o mesmo agente para todos os papéis:
 

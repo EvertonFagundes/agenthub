@@ -155,3 +155,16 @@ test("reviewMessages exige nota mínima e checklist completo", () => {
   assert.match(prompt.system, /peça revisão/i);
   assert.equal(MIN_APPROVAL_SCORE, 85);
 });
+
+test("prompts orientam geração de arquivos reais e seu registro", () => {
+  const plan = plannerMessages(briefing);
+  assert.match(plan.system, /\.agenthub\/workspace\//);
+
+  const review = reviewMessages(briefing, task, "# Entrega");
+  assert.match(review.system, /dimensões\/duração/);
+
+  const synthesis = synthesisMessages(briefing, [
+    { title: "Pesquisa", role: "research", content: "# Entrega" },
+  ]);
+  assert.match(synthesis.system, /Arquivos gerados/);
+});
