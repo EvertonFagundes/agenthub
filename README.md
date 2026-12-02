@@ -118,7 +118,7 @@ Vega aplica um checklist de excelência antes de aprovar qualquer entrega:
 - não há placeholders (`TODO`, `TBD`, `FIXME`, `lorem ipsum`, "preencher depois") nem seções vazias;
 - a entrega está pronta para entrar no documento final sem retrabalho.
 
-A nota mínima para aprovação é **85/100**. Se qualquer item falhar, Vega devolve `revise` com 2 a 5 correções concretas, em ordem de impacto. Há ainda um portão determinístico na orquestração: mesmo que o modelo aprove, nota abaixo de 85 ou placeholder obriga o especialista a refazer.
+A nota mínima para aprovação é **85/100** por padrão e pode ser ajustada com `AGENTHUB_MIN_SCORE` (por exemplo, `80` para aceitar entregas boas que ficariam presas em retrabalho por detalhes). Se qualquer item falhar, Vega devolve `revise` com 2 a 5 correções concretas, em ordem de impacto. Há ainda um portão determinístico na orquestração: mesmo que o modelo aprove, nota abaixo do mínimo ou placeholder obriga o especialista a refazer.
 
 ```json
 {

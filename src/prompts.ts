@@ -25,8 +25,19 @@ export interface SupportDocument {
   content: string;
 }
 
-/** Nota mínima para uma entrega ser aprovada sem retrabalho. */
-export const MIN_APPROVAL_SCORE = 85;
+/**
+ * Nota mínima para uma entrega ser aprovada sem retrabalho.
+ * Ajustável por `AGENTHUB_MIN_SCORE` (padrão 85).
+ */
+function minApprovalScore(): number {
+  const raw = process.env.AGENTHUB_MIN_SCORE?.trim();
+  if (!raw) return 85;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return 85;
+  return Math.max(0, Math.min(100, Math.round(parsed)));
+}
+
+export const MIN_APPROVAL_SCORE = minApprovalScore();
 
 /** Limites generosos: artefatos longos não devem ser reprovados por corte. */
 export const PROMPT_LIMITS = {
