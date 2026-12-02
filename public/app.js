@@ -542,7 +542,9 @@ function connectEvents(runId) {
 
   source.addEventListener("error", () => {
     if (app.openRunId !== runId) return;
-    if (app.run && isTerminal(app.run.status)) {
+    if (app.run && app.run.status === "failed") {
+      setConnection(app.run.autoRetryAt ? "retrying" : "failed");
+    } else if (app.run && isTerminal(app.run.status)) {
       setConnection(connectionForStatus(app.run.status));
     } else {
       setConnection("retrying");
@@ -556,6 +558,14 @@ function handleRunState(state) {
   upsertSummary(state);
   renderRunList();
   renderMission(state);
+
+  // Falha não fecha o stream: o servidor pode reiniciar a missão sozinho e o
+  // navegador precisa receber o estado novo sem recarregar a página.
+  if (state.status === "failed") {
+    setConnection(state.autoRetryAt ? "retrying" : "failed");
+    if (!wasTerminal) void loadRuns();
+    return;
+  }
 
   if (isTerminal(state.status)) {
     setConnection(connectionForStatus(state.status));

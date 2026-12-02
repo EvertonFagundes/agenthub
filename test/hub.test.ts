@@ -592,7 +592,7 @@ test("aprovação com nota abaixo de 85 é convertida em retrabalho", async (t) 
   const provider: Provider = {
     ...underlying.provider,
     async complete(request: CompletionRequest): Promise<CompletionResult> {
-      if (request.meta.kind === "task") prompts.push(request.user);
+      if (request.meta.kind === "task") prompts.push(`${request.system}\n${request.user}`);
       return underlying.provider.complete(request);
     },
   };
@@ -699,4 +699,189 @@ test("fallback de revisor indisponível não é bloqueado pelo portão", async (
   assert.equal(final.tasks[0]?.review?.score, 70);
   assert.ok(final.events.some((event) => event.type === "review.fallback"));
   assert.ok(!final.events.some((event) => event.type === "review.gate"));
+});
+
+async function waitForStatus(
+  hub: Hub,
+  runId: string,
+  predicate: (state: NonNullable<ReturnType<Hub["get"]>>) => boolean,
+  timeoutMs = 5_000,
+): Promise<NonNullable<ReturnType<Hub["get"]>>> {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    const state = hub.get(runId);
+    if (state && predicate(state)) return state;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error("tempo esgotado esperando o estado da missão");
+}
+
+test("PENDENTE bloqueia aprovação até virar lacuna declarada", async (t) => {
+  const prompts: string[] = [];
+  const underlying = singleTaskProvider({
+    taskText: (attempt) =>
+      attempt === 1
+        ? "# Entrega\n\nPENDENTE: confirmar o preço do plano."
+        : "# Entrega\n\n## Lacunas declaradas\n\n- Preço do plano: não informado no briefing.\n  - Opção A: R$ 19/mês\n  - Opção B: R$ 29/mês\n  - Opção C: R$ 39/mês",
+    review: () => ({ verdict: "approve", score: 92, feedback: "Conteúdo completo." }),
+  });
+
+  const provider: Provider = {
+    ...underlying.provider,
+    async complete(request: CompletionRequest): Promise<CompletionResult> {
+      if (request.meta.kind === "task") prompts.push(`${request.system}\n${request.user}`);
+      return underlying.provider.complete(request);
+    },
+  };
+
+  const store = await makeStore(t);
+  const hub = new Hub(store, { providerFactory: () => provider });
+  await hub.init();
+
+  const run = await hub.startRun(
+    { goal: "Validar lacunas declaradas" },
+    { provider: "quality", model: "quality-model", concurrency: 1 },
+  );
+
+  const final = await hub.waitFor(run.id);
+  assert.equal(final.status, "completed");
+  assert.equal(final.tasks[0]?.attempts, 1);
+  assert.ok(final.events.some((event) => event.type === "review.gate"));
+  assert.match(prompts[1] ?? "", /Lacunas declaradas/);
+  assert.match(prompts[1] ?? "", /placeholders pendentes \(PENDENTE\)/);
+
+  const artifact = await store.readArtifact(run.id, "t1.md");
+  assert.doesNotMatch(artifact ?? "", /PENDENTE/);
+});
+
+test("reinício manual preserva o retorno do revisor para a próxima versão", async (t) => {
+  const prompts: string[] = [];
+  let approve = false;
+
+  const provider: Provider = {
+    kind: "quality",
+    model: "quality-model",
+    async complete(request: CompletionRequest): Promise<CompletionResult> {
+      if (request.meta.kind === "plan") {
+        return {
+          text: JSON.stringify({
+            plan: [
+              {
+                id: "t1",
+                title: "Entrega avaliada",
+                description: "Produzir uma entrega completa e verificável.",
+                role: "research",
+                dependsOn: [],
+                acceptanceCriteria: ["Conteúdo completo"],
+              },
+            ],
+          }),
+          usage,
+        };
+      }
+
+      if (request.meta.kind === "review") {
+        return {
+          text: JSON.stringify(
+            approve
+              ? { verdict: "approve", score: 93, feedback: "Atende ao padrão." }
+              : { verdict: "revise", score: 60, feedback: "Incluir a fonte dos números citados." },
+          ),
+          usage,
+        };
+      }
+
+      if (request.meta.kind === "synthesize") {
+        return { text: "# Resultado final\n\nEntrega aprovada.", usage };
+      }
+
+      prompts.push(request.user);
+      return { text: "# Entrega\n\nConteúdo específico.", usage };
+    },
+  };
+
+  const store = await makeStore(t);
+  const hub = new Hub(store, { providerFactory: () => provider });
+  await hub.init();
+
+  const run = await hub.startRun(
+    { goal: "Validar preservação de feedback" },
+    { provider: "quality", model: "quality-model", concurrency: 1 },
+  );
+
+  const failed = await hub.waitFor(run.id);
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.tasks[0]?.attempts, 2);
+
+  approve = true;
+  const resumed = await hub.retry(run.id);
+  const final = await hub.waitFor(resumed.id);
+  assert.equal(final.status, "completed");
+
+  const retryPrompt = prompts[prompts.length - 1] ?? "";
+  assert.match(retryPrompt, /Incluir a fonte dos números citados/);
+});
+
+test("reinício automático retoma a missão após falha de conexão", async (t) => {
+  let plans = 0;
+
+  const provider: Provider = {
+    kind: "flaky",
+    model: "flaky-model",
+    async complete(request: CompletionRequest): Promise<CompletionResult> {
+      if (request.meta.kind === "plan") {
+        plans += 1;
+        if (plans === 1) throw new Error("conexão recusada pelo provedor");
+        return {
+          text: JSON.stringify({
+            plan: [
+              {
+                id: "t1",
+                title: "Entrega",
+                description: "Produzir conteúdo verificável.",
+                role: "research",
+                dependsOn: [],
+                acceptanceCriteria: ["Conteúdo completo"],
+              },
+            ],
+          }),
+          usage,
+        };
+      }
+
+      if (request.meta.kind === "review") {
+        return {
+          text: JSON.stringify({ verdict: "approve", score: 95, feedback: "Aprovado." }),
+          usage,
+        };
+      }
+
+      if (request.meta.kind === "synthesize") {
+        return { text: "# Resultado final\n\nConteúdo consolidado.", usage };
+      }
+
+      return { text: "# Entrega\n\nConteúdo verificável.", usage };
+    },
+  };
+
+  const store = await makeStore(t);
+  const hub = new Hub(store, {
+    providerFactory: () => provider,
+    autoRetry: { enabled: true, maxAttempts: 2, baseDelayMs: 10, maxDelayMs: 20 },
+  });
+  await hub.init();
+
+  const run = await hub.startRun(
+    { goal: "Validar reinício automático" },
+    { provider: "flaky", model: "flaky-model", concurrency: 1 },
+  );
+
+  const final = await waitForStatus(hub, run.id, (state) => state.status === "completed");
+  assert.equal(final.retryCount, 1);
+  assert.equal(final.autoRetryCount, 1);
+  assert.ok(final.events.some((event) => event.type === "run.auto-retry"));
+  assert.ok(final.events.some((event) => event.type === "run.completed"));
+
+  hub.dispose();
+  await store.flush(run.id);
 });

@@ -23,6 +23,12 @@ async function startServer(context: TestContext): Promise<AgentHubServer> {
     model: "simulação",
     concurrency: 2,
     openBrowser: false,
+    autoRetry: {
+      enabled: false,
+      maxAttempts: 0,
+      baseDelayMs: 1_000,
+      maxDelayMs: 1_000,
+    },
   };
   const app = await createAgentHubServer(config);
 

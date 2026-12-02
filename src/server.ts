@@ -182,7 +182,7 @@ export interface AgentHubServer {
 
 export async function createAgentHubServer(config: AppConfig): Promise<AgentHubServer> {
   const store = new RunStore(config.dataDir);
-  const hub = new Hub(store);
+  const hub = new Hub(store, { autoRetry: config.autoRetry });
   await hub.init();
 
   const server = createServer((req, res) => {
@@ -225,6 +225,7 @@ export async function createAgentHubServer(config: AppConfig): Promise<AgentHubS
         };
 
         server.close((error) => finish(error ?? undefined));
+        hub.dispose();
         // SSE e conexões keep-alive mantêm sockets abertos; sem isso o
         // `server.close` nunca conclui e Ctrl+C fica pendurado.
         server.closeIdleConnections();

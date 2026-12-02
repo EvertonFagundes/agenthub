@@ -301,6 +301,14 @@ O processo do OpenCode herda o ambiente do servidor da AgentHub, incluindo chave
 
 Se uma missão falhar ou for cancelada, use **Reiniciar missão** no dashboard ou `POST /api/runs/:id/retry`. Tarefas já aprovadas e seus artefatos são preservados. Se uma tarefa incompleta tiver artefato salvo em disco, a Vega o reavalia antes de gerar de novo; quando ele é aprovado, nenhuma nova chamada ao OpenCode é feita para aquela tarefa. Isso é útil em pesquisas longas que falharam apenas na revisão.
 
+Por padrão o AgentHub também reinicia sozinho: falhas agendam uma nova tentativa com espera crescente (15s, 30s, 60s, 120s, 120s) e limite de 5 ciclos, e missões interrompidas por reinício do servidor voltam automaticamente na subida. Para controlar:
+
+```powershell
+$env:AGENTHUB_AUTO_RETRY = "false"       # desliga
+$env:AGENTHUB_AUTO_RETRY_MAX = "5"       # ciclos por missão
+$env:AGENTHUB_AUTO_RETRY_DELAY_MS = "15000"
+```
+
 ## Solução de problemas
 
 | Sintoma | Causa provável | O que fazer |

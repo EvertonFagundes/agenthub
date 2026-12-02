@@ -72,6 +72,8 @@ export interface TaskState extends TaskDefinition {
   startedAt?: string;
   finishedAt?: string;
   error?: string;
+  /** Retorno da última revisão, preservado entre reinícios da missão. */
+  retryFeedback?: string;
 }
 
 export type AgentStatus = "idle" | "working" | "reviewing" | "done" | "error";
@@ -156,6 +158,10 @@ export interface RunState {
   finishedAt?: string;
   retryCount?: number;
   lastRetryAt?: string;
+  /** Reinícios automáticos já consumidos depois de uma falha. */
+  autoRetryCount?: number;
+  /** Próxima tentativa automática agendada, quando houver. */
+  autoRetryAt?: string;
   documents: AgentDocument[];
   tasks: TaskState[];
   agents: AgentInfo[];

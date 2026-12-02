@@ -99,9 +99,19 @@ function applyOpenCodeFlags(flags: Map<string, string | boolean>): void {
 }
 
 function configFromFlags(flags: Map<string, string | boolean>): AppConfig {
-  const overrides: Partial<AppConfig> = {
+  const overrides: Partial<Omit<AppConfig, "autoRetry">> & {
+    autoRetry?: Partial<AppConfig["autoRetry"]>;
+  } = {
     openBrowser: !flagBool(flags, "no-open"),
   };
+  const autoRetry: Partial<AppConfig["autoRetry"]> = {};
+  if (flags.has("no-auto-retry")) autoRetry.enabled = false;
+  else if (flags.has("auto-retry")) autoRetry.enabled = true;
+  const retryMax = flagNumber(flags, "auto-retry-max");
+  if (retryMax !== undefined) autoRetry.maxAttempts = retryMax;
+  const retryDelay = flagNumber(flags, "auto-retry-delay");
+  if (retryDelay !== undefined) autoRetry.baseDelayMs = retryDelay;
+  if (Object.keys(autoRetry).length > 0) overrides.autoRetry = autoRetry;
 
   const port = flagNumber(flags, "port");
   if (port !== undefined) overrides.port = port;
@@ -321,6 +331,9 @@ function help(): void {
   console.log("  --opencode-bin <caminho>     Executável do OpenCode (padrão: opencode)");
   console.log("  --opencode-tools             Permite ferramentas nos agentes do OpenCode");
   console.log("  --concurrency <1-6>          Tarefas simultâneas (padrão: 3)");
+  console.log("  --no-auto-retry              Não reiniciar missões falhas automaticamente");
+  console.log("  --auto-retry-max <n>         Reinícios automáticos por missão (padrão: 5)");
+  console.log("  --auto-retry-delay <ms>      Espera inicial entre tentativas (padrão: 15000)");
   console.log("  --context <texto>            Contexto adicional para o briefing");
   console.log("  --port <porta>               Porta do dashboard (padrão: 4317)");
   console.log("  --data-dir <caminho>         Onde salvar missões (padrão: .agenthub)");

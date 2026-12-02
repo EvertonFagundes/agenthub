@@ -124,7 +124,7 @@ O papel **Vega** aplica um checklist de excelência: cobertura dos critérios de
 
 - `approve`: exige nota **mínima de 85/100** e todos os itens do checklist aprovados.
 - `revise`: o especialista recebe as correções e tenta novamente.
-- **Portão determinístico:** mesmo que o modelo responda `approve`, nota abaixo de 85 ou placeholder (`TODO`, `TBD`, `FIXME`, `lorem ipsum`, "preencher depois") é convertida em `revise` com um evento `review.gate`.
+- **Portão determinístico:** mesmo que o modelo responda `approve`, nota abaixo de 85 ou placeholder (`TODO`, `TBD`, `FIXME`, `PENDENTE`, `A DEFINIR`, `lorem ipsum`, "preencher depois") é convertida em `revise` com um evento `review.gate`. Dado que não existe deve virar uma seção **Lacunas declaradas** com 3 opções para o solicitante — isso não é placeholder.
 - O limite é de **3 tentativas**. Se não houver aprovação, a tarefa falha.
 - Se o revisor ficar indisponível após as tentativas, a tarefa segue com aprovação condicional e um aviso explícito no relatório. Esse fallback não passa pelo portão.
 
@@ -167,7 +167,7 @@ Cada missão vive em:
 - A escrita usa arquivo temporário + `rename`, com fila por missão, para evitar JSON truncado.
 - Nomes de arquivo e ids são validados contra travessia de diretório.
 - Não há banco de dados. Para apagar uma missão, basta remover a pasta.
-- Missões em andamento não são retomadas automaticamente após reiniciar o servidor: são marcadas como interrompidas, mas os artefatos já gerados permanecem e a missão pode ser reiniciada manualmente.
+- Missões interrompidas por queda do servidor são retomadas automaticamente na subida, respeitando o limite de reinícios automáticos; artefatos já gerados permanecem e a missão também pode ser reiniciada manualmente.
 
 ## API HTTP e tempo real
 
@@ -197,7 +197,15 @@ Uma missão `failed` ou `cancelled` pode ser reiniciada pelo botão **Reiniciar 
 
 O contador `retryCount` e o evento `run.retrying` registram cada reinício. Missões concluídas não podem ser reiniciadas.
 
-O dashboard abre uma conexão SSE e redesenha pipeline, agentes, Kanban, timeline e artefatos. Se a conexão cair, o `EventSource` tenta reconectar; ao abrir uma missão terminal, o cliente busca o estado uma vez e fecha o stream.
+### Reinício automático
+
+Quando uma missão falha, o `Hub` agenda um reinício automático com espera exponencial (`AGENTHUB_AUTO_RETRY_DELAY_MS`, padrão 15s, dobrando até 2 min) e limite de ciclos (`AGENTHUB_AUTO_RETRY_MAX`, padrão 5). Cada ciclo emite `run.auto-retry`; ao esgotar o limite, emite `run.auto-retry-exhausted` e espera ação manual.
+
+No `Hub.init`, missões que estavam em execução quando o servidor caiu são marcadas como interrompidas e entram na mesma fila de reinício automático. O contador persistido `autoRetryCount` sobrevive a reinícios do processo, então abrir e fechar o servidor não gera loops infinitos.
+
+O retorno da última revisão é guardado em `task.retryFeedback` e reinjetado no prompt da próxima tentativa, para o especialista corrigir o ponto apontado em vez de recomeçar às cegas.
+
+O dashboard mantém o stream SSE aberto quando a missão falha, porque ela pode voltar sozinha. Se a conexão cair, o `EventSource` reconecta a cada 2s (valor enviado no `retry:` do SSE) e recebe o estado atual assim que o servidor responde.
 
 ## Providers
 
@@ -257,6 +265,6 @@ O guia do provider OpenCode está em [opencode.md](opencode.md).
 2. Ajuste os prompts e o scheduler se o papel não for um worker.
 3. Atualize o dashboard (`ROLE_LABELS`, `ROLE_COLORS`) e os testes.
 
-### Retomada automática
+### Reinício automático
 
-A retomada manual já existe: `Hub.retry` preserva tarefas aprovadas, reavalia artefatos existentes e devolve tarefas incompletas à fila. O próximo passo é tornar isso automático no `Hub.init`, para que uma missão interrompida por reinício do servidor volte sozinha sem intervenção. Isso exige decidir como tratar tarefas que estavam em execução no momento da queda e garantir idempotência por etapa.
+Já implementado: `Hub.scheduleAutoRetry` agenda a retomada com espera exponencial e limite, tanto depois de uma falha quanto no `Hub.init` para missões interrompidas. Tarefas que estavam em execução no momento da queda voltam para `pending`; artefatos em disco são reavaliados antes de gerar de novo. A idempotência é garantida pelo estado persistido em `state.json` e pelo contador `autoRetryCount`.

@@ -1,4 +1,5 @@
 import { createAgentRoster } from "./agents.js";
+import type { AutoRetryConfig } from "./config.js";
 import { normalizeDocumentInputs } from "./documents.js";
 import { defaultPlan, normalizePlan } from "./plan.js";
 import {
@@ -58,7 +59,17 @@ type RunListener = (state: RunState) => void;
 
 interface HubOptions {
   providerFactory?: ProviderFactory;
+  autoRetry?: AutoRetryConfig;
+  /** Retoma automaticamente missões interrompidas quando o servidor inicia. */
+  autoResumeOnStart?: boolean;
 }
+
+const NO_AUTO_RETRY: AutoRetryConfig = {
+  enabled: false,
+  maxAttempts: 0,
+  baseDelayMs: 0,
+  maxDelayMs: 0,
+};
 
 class CancelledError extends Error {
   constructor() {
@@ -82,6 +93,9 @@ const PLACEHOLDER_PATTERNS: Array<{ label: string; pattern: RegExp }> = [
   { label: "TODO", pattern: /\bTODO\b/ },
   { label: "TBD", pattern: /\bTBD\b/ },
   { label: "FIXME", pattern: /\bFIXME\b/ },
+  { label: "PENDENTE", pattern: /\bPENDENTE\b/ },
+  { label: "A DEFINIR", pattern: /\bA\s+DEFINIR\b/ },
+  { label: "A PREENCHER", pattern: /\bA\s+PREENCHER\b/ },
   { label: "lorem ipsum", pattern: /\blorem\s+ipsum\b/i },
   { label: "preencher depois", pattern: /\bpreencher\s+depois\b/i },
 ];
@@ -151,6 +165,9 @@ export class Hub {
   private readonly controllers = new Map<string, AbortController>();
   private readonly executions = new Map<string, Promise<void>>();
   private readonly providerFactory: ProviderFactory;
+  private readonly autoRetry: AutoRetryConfig;
+  private readonly autoResumeOnStart: boolean;
+  private readonly retryTimers = new Map<string, NodeJS.Timeout>();
 
   constructor(
     readonly store: RunStore,
@@ -158,11 +175,14 @@ export class Hub {
   ) {
     this.providerFactory =
       options.providerFactory ?? ((kind, model) => createProvider(kind, { model }));
+    this.autoRetry = options.autoRetry ?? NO_AUTO_RETRY;
+    this.autoResumeOnStart = options.autoResumeOnStart ?? true;
   }
 
   async init(): Promise<void> {
     await this.store.init();
     const summaries = await this.store.list();
+    const interrupted: string[] = [];
 
     for (const summary of summaries) {
       const state = await this.store.load(summary.id);
@@ -187,10 +207,25 @@ export class Hub {
         }
         this.emit(state, "run.failed", "Missão interrompida: o servidor foi encerrado.", "error");
         await this.store.save(state);
+        interrupted.push(state.id);
       }
 
       this.runs.set(state.id, state);
     }
+
+    // Retoma sozinho o que foi interrompido por queda ou reinício do servidor.
+    if (this.autoResumeOnStart) {
+      for (const runId of interrupted) {
+        const state = this.runs.get(runId);
+        if (state) this.scheduleAutoRetry(state, "interrupção do servidor");
+      }
+    }
+  }
+
+  /** Cancela timers pendentes e libera o processo em testes e encerramentos. */
+  dispose(): void {
+    for (const timer of this.retryTimers.values()) clearTimeout(timer);
+    this.retryTimers.clear();
   }
 
   summaries(): RunSummary[] {
@@ -332,6 +367,7 @@ export class Hub {
   async cancel(runId: string): Promise<RunState> {
     const state = this.runs.get(runId);
     if (!state) throw new Error(`Missão não encontrada: ${runId}`);
+    this.cancelAutoRetry(runId);
     if (isTerminal(state.status)) return state;
 
     this.controllers.get(runId)?.abort();
@@ -348,7 +384,8 @@ export class Hub {
    * incompletas voltam para a fila e artefatos existentes são reavaliados antes
    * de uma nova geração.
    */
-  async retry(runId: string): Promise<RunState> {
+  async retry(runId: string, options: { automatic?: boolean } = {}): Promise<RunState> {
+    const automatic = options.automatic === true;
     const state = this.runs.get(runId);
     if (!state) throw new Error(`Missão não encontrada: ${runId}`);
     if (this.executions.has(runId)) {
@@ -361,12 +398,16 @@ export class Hub {
       throw new Error("Esta missão já foi concluída; não há nada para reiniciar.");
     }
 
+    this.cancelAutoRetry(runId);
+
     const provider = this.providerFactory(state.provider, state.model);
     const controller = new AbortController();
     this.controllers.set(runId, controller);
 
     state.retryCount = (state.retryCount ?? 0) + 1;
     state.lastRetryAt = nowIso();
+    state.autoRetryAt = undefined;
+    if (!automatic) state.autoRetryCount = 0;
     state.status = "running";
     state.error = undefined;
     state.finishedAt = undefined;
@@ -374,6 +415,7 @@ export class Hub {
 
     for (const task of state.tasks) {
       if (task.status === "done") continue;
+      if (task.review?.verdict === "revise") task.retryFeedback = task.review.feedback;
       task.status = "pending";
       task.attempts = 0;
       task.error = undefined;
@@ -390,7 +432,9 @@ export class Hub {
     this.emit(
       state,
       "run.retrying",
-      `Missão reiniciada (${state.retryCount}ª tentativa). ${preserved} tarefa(s) aprovada(s) e seus artefatos foram preservados.`,
+      automatic
+        ? `Reinício automático (${state.retryCount}ª tentativa). ${preserved} tarefa(s) aprovada(s) preservada(s); a missão continua de onde parou.`
+        : `Missão reiniciada (${state.retryCount}ª tentativa). ${preserved} tarefa(s) aprovada(s) e seus artefatos foram preservados.`,
       "info",
     );
     this.publish(state);
@@ -403,6 +447,79 @@ export class Hub {
     );
 
     return state;
+  }
+
+  /**
+   * Agenda um reinício automático para missões que falharam. A espera cresce
+   * exponencialmente e o número de ciclos é limitado para não gastar tokens
+   * indefinidamente quando a falha é de conteúdo, não de conexão.
+   */
+  private scheduleAutoRetry(state: RunState, reason: string): void {
+    if (!this.autoRetry.enabled || this.autoRetry.maxAttempts <= 0) return;
+    if (state.status !== "failed") return;
+    if (this.retryTimers.has(state.id)) return;
+
+    const used = state.autoRetryCount ?? 0;
+    if (used >= this.autoRetry.maxAttempts) {
+      this.emit(
+        state,
+        "run.auto-retry-exhausted",
+        `Limite de ${this.autoRetry.maxAttempts} reinícios automáticos atingido. Use "Reiniciar missão" quando quiser tentar de novo.`,
+        "error",
+      );
+      this.publish(state);
+      return;
+    }
+
+    const delay = Math.min(
+      this.autoRetry.maxDelayMs,
+      this.autoRetry.baseDelayMs * 2 ** used,
+    );
+    state.autoRetryCount = used + 1;
+    state.autoRetryAt = new Date(Date.now() + delay).toISOString();
+
+    this.emit(
+      state,
+      "run.auto-retry",
+      `Falha detectada (${reason}). Reinício automático ${used + 1}/${this.autoRetry.maxAttempts} em ${Math.round(delay / 1000)}s.`,
+      "warn",
+    );
+    this.publish(state);
+
+    const timer = setTimeout(() => {
+      this.retryTimers.delete(state.id);
+      const current = this.runs.get(state.id);
+      if (!current || current.status !== "failed") return;
+
+      const attempt = (): void => {
+        const latest = this.runs.get(state.id);
+        if (!latest || latest.status !== "failed" || this.executions.has(state.id)) return;
+        void this.retry(state.id, { automatic: true }).catch((error: unknown) => {
+          this.emit(
+            latest,
+            "run.auto-retry.failed",
+            `Não foi possível reiniciar automaticamente: ${errorMessage(error)}`,
+            "error",
+          );
+          this.publish(latest);
+          this.scheduleAutoRetry(latest, "falha ao reiniciar");
+        });
+      };
+
+      const pending = this.executions.get(state.id);
+      if (pending) void pending.finally(attempt);
+      else attempt();
+    }, delay);
+    timer.unref?.();
+    this.retryTimers.set(state.id, timer);
+  }
+
+  private cancelAutoRetry(runId: string): void {
+    const timer = this.retryTimers.get(runId);
+    if (timer) clearTimeout(timer);
+    this.retryTimers.delete(runId);
+    const state = this.runs.get(runId);
+    if (state) state.autoRetryAt = undefined;
   }
 
   private publish(state: RunState): void {
@@ -504,6 +621,9 @@ export class Hub {
       this.controllers.delete(state.id);
       this.publish(state);
       await this.store.flush(state.id);
+      if (state.status === "failed") {
+        this.scheduleAutoRetry(state, state.error ?? "falha na execução");
+      }
     }
   }
 
@@ -553,6 +673,9 @@ export class Hub {
       this.controllers.delete(state.id);
       this.publish(state);
       await this.store.flush(state.id);
+      if (state.status === "failed") {
+        this.scheduleAutoRetry(state, state.error ?? "falha na execução");
+      }
     }
   }
 
@@ -815,7 +938,8 @@ export class Hub {
     signal: AbortSignal,
   ): Promise<void> {
     const worker = this.agent(state, task.role);
-    let feedback = task.review?.verdict === "revise" ? task.review.feedback : undefined;
+    let feedback =
+      task.review?.verdict === "revise" ? task.review.feedback : task.retryFeedback;
 
     try {
       const dependencies = await this.collectDependencies(state, task);
@@ -903,6 +1027,7 @@ export class Hub {
         }
 
         if (task.attempts + 1 >= task.maxAttempts) {
+          task.retryFeedback = review.feedback;
           await this.failTask(
             state,
             task,

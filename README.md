@@ -339,6 +339,26 @@ O dashboard é só um cliente. Também é possível operar a central pela API lo
 
 Se uma missão falhar ou for cancelada, o dashboard mostra o botão **Reiniciar missão**. A retomada preserva as tarefas aprovadas e os artefatos em disco; tarefas incompletas voltam para a fila e artefatos existentes são reavaliados antes de uma nova geração. A API equivalente é `POST /api/runs/:id/retry`.
 
+### Reinício automático
+
+Por padrão, uma missão que falha é reiniciada sozinha, sem perder o que já foi aprovado. Também são retomadas automaticamente as missões interrompidas por queda ou reinício do servidor.
+
+- Espera crescente entre tentativas: 15s, 30s, 60s, 120s, 120s.
+- Limite de **5 reinícios automáticos** por missão para não gastar tokens em loop.
+- Ao esgotar o limite, o dashboard mostra o botão **Reiniciar missão**, que zera o contador.
+- O retorno da última revisão é preservado entre reinícios, então o especialista continua do ponto de correção em vez de recomeçar do zero.
+- A reconexão do dashboard é automática: o stream SSE reabre e o estado volta a atualizar quando o servidor volta.
+
+Ajuste por variável de ambiente ou flag:
+
+```powershell
+$env:AGENTHUB_AUTO_RETRY = "false"        # desliga o reinício automático
+$env:AGENTHUB_AUTO_RETRY_MAX = "5"        # ciclos por missão
+$env:AGENTHUB_AUTO_RETRY_DELAY_MS = "15000"
+
+npm run serve -- --no-auto-retry --auto-retry-max 3 --auto-retry-delay 30000
+```
+
 Exemplo:
 
 ```bash
@@ -445,7 +465,7 @@ npm run serve
 - missão completa com revisão e correção;
 - execução paralela respeitando o limite de concorrência;
 - cancelamento com preservação do estado;
-- retomada de missão falha preservando tarefas aprovadas;
+- retomada de missão falha preservando tarefas aprovadas, manual e automática;
 - reaproveitamento de artefato existente antes de gerar de novo;
 - servidor HTTP: health, estáticos, CSP, validação de briefing, documentos, download de artefatos, bloqueio de Host externo e encerramento com SSE aberto;
 - parser NDJSON, tokens, erros e mapeamento de agentes do OpenCode;
@@ -461,14 +481,13 @@ O GitHub Actions roda `typecheck`, testes e build em cada push para `main`.
 - O provider `opencode` depende do CLI V2 e de agentes `primary`/`all`. Agentes `subagent` puros não são selecionáveis diretamente.
 - Cada chamada do OpenCode abre um processo e uma sessão; uma missão completa pode levar muitos minutos. O timeout é por chamada, não por missão, e o dashboard acompanha o estado por tarefa — não o streaming token a token.
 - O AgentHub não impõe permissões de ferramentas aos agentes do OpenCode. Se o agente puder editar arquivos ou rodar shell, isso continua valendo durante a missão; configure permissões restritivas ou use um diretório/worktree isolado.
-- Missões em andamento não são retomadas automaticamente depois de reiniciar o servidor: elas são marcadas como interrompidas, mas podem ser reiniciadas pelo dashboard ou pela API, preservando os artefatos já gerados.
+- Missões interrompidas por queda ou reinício do servidor são retomadas automaticamente ao subir de novo (até o limite de reinícios configurado); o dashboard reconecta sozinho e volta a acompanhar o estado.
 - O dashboard não tem autenticação e foi desenhado para uso local. Escutando em loopback, o servidor rejeita requisições cujo `Host` não seja local (proteção contra DNS rebinding). Ainda assim, não exponha a porta na internet sem adicionar autenticação, TLS e limites de requisição.
 - Não há controle de custo por missão. Acompanhe o uso de tokens no dashboard e no relatório.
 - Conteúdo de LLM é tratado como não confiável: o dashboard escapa HTML, mas você deve revisar o resultado antes de publicar ou executar qualquer coisa.
 
 ## Roadmap
 
-- retomada automática de missões após reinício do servidor;
 - orçamento máximo de tokens por missão;
 - exportação do pacote final em ZIP/PDF;
 - múltiplos revisores e votação;
