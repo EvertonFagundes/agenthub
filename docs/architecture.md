@@ -124,7 +124,7 @@ O papel **Vega** aplica um checklist de excelência: cobertura dos critérios de
 
 - `approve`: exige nota **mínima de 85/100** e todos os itens do checklist aprovados.
 - `revise`: o especialista recebe as correções e tenta novamente.
-- **Portão determinístico:** mesmo que o modelo responda `approve`, nota abaixo de 85 ou placeholder (`TODO`, `TBD`, `FIXME`, `PENDENTE`, `A DEFINIR`, `lorem ipsum`, "preencher depois") é convertida em `revise` com um evento `review.gate`. Dado que não existe deve virar uma seção **Lacunas declaradas** com 3 opções para o solicitante — isso não é placeholder.
+- **Portão determinístico:** mesmo que o modelo responda `approve`, nota abaixo de 85 ou placeholder (`TODO`, `TBD`, `FIXME`, `lorem ipsum`, "preencher depois") é convertida em `revise` com um evento `review.gate`. Lacuna declarada com a pergunta e 3 opções não é placeholder, inclusive quando o briefing exige o marcador `PENDENTE — [pergunta]`.
 - O limite é de **3 tentativas**. Se não houver aprovação, a tarefa falha.
 - Se o revisor ficar indisponível após as tentativas, a tarefa segue com aprovação condicional e um aviso explícito no relatório. Esse fallback não passa pelo portão.
 

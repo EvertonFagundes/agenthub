@@ -125,7 +125,8 @@ test("documentos de apoio longos são truncados com aviso explícito", () => {
 test("plannerMessages exige cobertura total e critérios testáveis", () => {
   const prompt = plannerMessages(briefing);
 
-  assert.match(prompt.system, /100% do briefing/);
+  assert.match(prompt.system, /de 1 a 7 tarefas/);
+  assert.match(prompt.system, /não infle o plano/);
   assert.match(prompt.system, /critérios de aceite devem ser testáveis/i);
   assert.match(prompt.system, /seções obrigatórias/);
   assert.match(prompt.system, /rascunho/);

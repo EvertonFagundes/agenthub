@@ -93,9 +93,6 @@ const PLACEHOLDER_PATTERNS: Array<{ label: string; pattern: RegExp }> = [
   { label: "TODO", pattern: /\bTODO\b/ },
   { label: "TBD", pattern: /\bTBD\b/ },
   { label: "FIXME", pattern: /\bFIXME\b/ },
-  { label: "PENDENTE", pattern: /\bPENDENTE\b/ },
-  { label: "A DEFINIR", pattern: /\bA\s+DEFINIR\b/ },
-  { label: "A PREENCHER", pattern: /\bA\s+PREENCHER\b/ },
   { label: "lorem ipsum", pattern: /\blorem\s+ipsum\b/i },
   { label: "preencher depois", pattern: /\bpreencher\s+depois\b/i },
 ];

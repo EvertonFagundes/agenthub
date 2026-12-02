@@ -716,26 +716,15 @@ async function waitForStatus(
   throw new Error("tempo esgotado esperando o estado da missão");
 }
 
-test("PENDENTE bloqueia aprovação até virar lacuna declarada", async (t) => {
-  const prompts: string[] = [];
+test("lacuna declarada com 3 opções não é bloqueada pelo portão", async (t) => {
   const underlying = singleTaskProvider({
-    taskText: (attempt) =>
-      attempt === 1
-        ? "# Entrega\n\nPENDENTE: confirmar o preço do plano."
-        : "# Entrega\n\n## Lacunas declaradas\n\n- Preço do plano: não informado no briefing.\n  - Opção A: R$ 19/mês\n  - Opção B: R$ 29/mês\n  - Opção C: R$ 39/mês",
-    review: () => ({ verdict: "approve", score: 92, feedback: "Conteúdo completo." }),
+    taskText: () =>
+      "# Entrega\n\n## Lacunas declaradas\n\n- Preço do plano: não informado no briefing.\n  - Opção A: R$ 19/mês\n  - Opção B: R$ 29/mês\n  - Opção C: R$ 39/mês",
+    review: () => ({ verdict: "approve", score: 94, feedback: "Lacuna bem declarada." }),
   });
 
-  const provider: Provider = {
-    ...underlying.provider,
-    async complete(request: CompletionRequest): Promise<CompletionResult> {
-      if (request.meta.kind === "task") prompts.push(`${request.system}\n${request.user}`);
-      return underlying.provider.complete(request);
-    },
-  };
-
   const store = await makeStore(t);
-  const hub = new Hub(store, { providerFactory: () => provider });
+  const hub = new Hub(store, { providerFactory: () => underlying.provider });
   await hub.init();
 
   const run = await hub.startRun(
@@ -745,13 +734,11 @@ test("PENDENTE bloqueia aprovação até virar lacuna declarada", async (t) => {
 
   const final = await hub.waitFor(run.id);
   assert.equal(final.status, "completed");
-  assert.equal(final.tasks[0]?.attempts, 1);
-  assert.ok(final.events.some((event) => event.type === "review.gate"));
-  assert.match(prompts[1] ?? "", /Lacunas declaradas/);
-  assert.match(prompts[1] ?? "", /placeholders pendentes \(PENDENTE\)/);
+  assert.equal(final.tasks[0]?.attempts, 0);
+  assert.ok(!final.events.some((event) => event.type === "review.gate"));
 
   const artifact = await store.readArtifact(run.id, "t1.md");
-  assert.doesNotMatch(artifact ?? "", /PENDENTE/);
+  assert.match(artifact ?? "", /Opção C/);
 });
 
 test("reinício manual preserva o retorno do revisor para a próxima versão", async (t) => {

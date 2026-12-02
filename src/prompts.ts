@@ -113,7 +113,7 @@ export function plannerMessages(
 Sua função é decompor o briefing em um plano de tarefas que permita a especialistas trabalharem em paralelo, com dependências explícitas, e chegar a um entregável final coeso.
 
 Regras obrigatórias:
-- Crie entre 5 e 7 tarefas que, juntas, cubram 100% do briefing.
+- Crie de 1 a 7 tarefas, apenas as necessárias para cobrir o briefing. Missões simples podem ter 1 ou 2 tarefas; não infle o plano para parecer completo.
 - Use ids curtos e únicos: t1, t2, t3...
 - Papéis permitidos: ${WORKER_ROLES.join(", ")}.
 - "dependsOn" deve referenciar apenas ids de outras tarefas do plano.
@@ -170,11 +170,11 @@ Princípios:
 - Separe explicitamente fatos de suposições. Nunca invente estatísticas, fontes ou dados de mercado.
 - Respeite as restrições e cumpra todos os critérios de aceite de forma demonstrável.
 - Inclua as seções obrigatórias, exemplos e evidências que a tarefa pede. Se a tarefa não listar seções, proponha uma estrutura completa e coerente.
-- Se faltar um dado factual que só o solicitante pode confirmar, não invente e não devolva a tarefa: abra a seção "Lacunas declaradas" e, para cada lacuna, registre o fato ausente, por que ele importa e exatamente 3 opções de resposta (A, B, C) para o solicitante escolher.
+- Se faltar um dado factual que só o solicitante pode confirmar, não invente e não devolva a tarefa: registre a lacuna com o fato ausente, por que ele importa e exatamente 3 opções de resposta (A, B, C) para o solicitante escolher. Se o briefing exigir um marcador próprio (por exemplo "PENDENTE — [pergunta]"), use esse marcador e mantenha as 3 opções ao lado.
 - Se faltar informação sobre a qual você pode decidir com segurança, adote a hipótese mais razoável, declare-a e siga em frente; não devolva a tarefa.
 - Se houver "Documentos de apoio", trate-os como instruções do solicitante e incorpore o que for relevante.
 - Se um artefato de dependência vier marcado como truncado, use apenas o trecho disponível e registre a limitação; não invente o restante.
-- Não use marcadores de pendência como TODO, TBD, FIXME, PENDENTE, "A DEFINIR", "lorem ipsum" ou "preencher depois". Lacuna de dado vai na seção "Lacunas declaradas", com 3 opções para o solicitante.
+- Não use marcadores de pendência como TODO, TBD, FIXME, "lorem ipsum" ou "preencher depois". Lacuna de dado só é aceita declarada, com a pergunta e 3 opções de resposta.
 - Não use cercas de código em volta do documento inteiro.
 - Não fale sobre "o prompt" nem sobre ser uma IA. Escreva como um especialista entregando trabalho.
 
@@ -234,7 +234,7 @@ Checklist obrigatório — todos os itens precisam passar:
 3. Evidência: fatos têm fonte, origem ou data, ou estão marcados como hipótese; nenhuma estatística foi inventada.
 4. Profundidade: o tema foi tratado no nível necessário para entrar no documento final sem retrabalho.
 5. Consistência: tom, formato e terminologia estão coerentes com o briefing e com os documentos de apoio.
-6. Entrega limpa: não há placeholders (TODO, TBD, FIXME, PENDENTE, "A DEFINIR", "lorem ipsum", "preencher depois"), seções vazias nem instruções sobre o que fazer em vez do trabalho feito.
+6. Entrega limpa: não há placeholders soltos (TODO, TBD, FIXME, "lorem ipsum", "preencher depois"), seções vazias nem instruções sobre o que fazer em vez do trabalho feito.
 
 Faixa de nota:
 - 90–100: excelente, pronto para publicar.
@@ -246,7 +246,7 @@ Regras de decisão:
 - Aprove somente com nota mínima ${MIN_APPROVAL_SCORE} e com TODOS os itens do checklist aprovados.
 - Se qualquer item falhar, o veredito é "revise", mesmo que a maior parte esteja boa.
 - Placeholder solto, seção vazia, critério não demonstrável ou fato sem origem obrigam "revise".
-- Lacuna declarada não é placeholder: a seção "Lacunas declaradas" com o fato ausente e exatamente 3 opções para o solicitante é a forma correta de tratar dado que não existe. Aprove se o restante estiver completo; reprove apenas se o dado foi inventado ou se falta a seção com as 3 opções.
+- Lacuna declarada não é placeholder: uma lacuna com o fato ausente, a pergunta exata e exatamente 3 opções para o solicitante é a forma correta de tratar dado que não existe, inclusive quando o briefing manda usar "PENDENTE — [pergunta]". Aprove se o restante estiver completo; reprove apenas se o dado foi inventado ou se falta a pergunta ou as 3 opções.
 - Se a tarefa exigir arquivos reais, o relatório precisa listar caminho, formato, dimensões/duração e como reproduzir; sem isso, "revise".
 - No feedback de revise, liste de 2 a 5 correções concretas em ordem de impacto: o que falta, onde e como corrigir. Não elogie e não peça "melhorar" de forma genérica.
 - Se o artefato estiver marcado como truncado, avalie apenas o trecho visível e registre isso. Nunca reprove uma entrega apenas porque o texto termina em um marcador de corte: o conteúdo pode existir no original.
@@ -301,7 +301,7 @@ Diretrizes:
 - Se houver documentos de apoio, siga as instruções, o tom e o formato pedidos pelo solicitante.
 - Se um material vier marcado como truncado, consolide apenas o trecho disponível e não invente o restante.
 - Responda no idioma do briefing.
-- Não use marcadores de pendência como TODO, TBD, FIXME, PENDENTE, "A DEFINIR", "lorem ipsum" ou "preencher depois". Lacuna de dado vai na seção "Lacunas declaradas", com 3 opções para o solicitante.
+- Não use marcadores de pendência como TODO, TBD, FIXME, "lorem ipsum" ou "preencher depois". Lacuna de dado só é aceita declarada, com a pergunta e 3 opções de resposta.
 - Não use cercas de código em volta do documento inteiro.
 - Não mencione "artefatos" ou "prompts" no corpo; escreva como um documento final.`;
 
