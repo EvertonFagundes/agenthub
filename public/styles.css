@@ -530,6 +530,27 @@ a {
   font-weight: 450;
 }
 
+.field-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.field-upload {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 10px;
+  cursor: pointer;
+}
+
+.field-note {
+  color: var(--muted-2);
+  font-size: 0.64rem;
+  line-height: 1.4;
+}
+
 .field textarea,
 .field input,
 .field select {

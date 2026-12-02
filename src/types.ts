@@ -74,6 +74,12 @@ export function normalizeEffortSetting(
   return isEffortSetting(normalized) ? normalized : fallback;
 }
 
+/** Limites do briefing aceitos pela API, pela CLI e pelo dashboard. */
+export const BRIEFING_LIMITS = {
+  goal: 20_000,
+  context: 60_000,
+} as const;
+
 export interface Briefing {
   goal: string;
   context?: string;

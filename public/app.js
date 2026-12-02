@@ -280,6 +280,62 @@ function clearDocuments() {
   setDocHint(DEFAULT_DOC_HINT);
 }
 
+async function loadBriefingFile(input) {
+  const target = input?.dataset.fillTarget;
+  const field = target ? document.getElementById(target) : null;
+  const file = input?.files?.[0];
+  const hint = $("#form-hint");
+  if (!field || !file) return;
+
+  const label = target === "goal" ? "objetivo" : "contexto";
+  const limit = field.maxLength > 0 ? field.maxLength : Number.POSITIVE_INFINITY;
+
+  const fail = (message) => {
+    if (hint) {
+      hint.textContent = message;
+      hint.classList.add("error");
+    }
+    input.value = "";
+  };
+
+  if (!DOC_EXTENSIONS.test(file.name)) {
+    fail(`"${file.name}" não é texto. Use .md, .txt, .csv, .json, .yml ou .xml.`);
+    return;
+  }
+
+  let content;
+  try {
+    content = (await file.text()).replace(/^\uFEFF/, "").trim();
+  } catch {
+    fail(`Não foi possível ler "${file.name}".`);
+    return;
+  }
+
+  if (!content) {
+    fail(`"${file.name}" está vazio.`);
+    return;
+  }
+  if (content.includes("\u0000")) {
+    fail(`"${file.name}" parece binário. Envie apenas texto.`);
+    return;
+  }
+  if (content.length > limit) {
+    fail(
+      `"${file.name}" tem ${content.length.toLocaleString("pt-BR")} caracteres; o limite do ${label} é ${limit.toLocaleString("pt-BR")}.`,
+    );
+    return;
+  }
+
+  field.value = content;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  field.focus();
+  input.value = "";
+  if (hint) {
+    hint.textContent = `"${file.name}" carregado no ${label}.`;
+    hint.classList.remove("error");
+  }
+}
+
 function renderMissionDocuments(state) {
   const box = $("#mission-docs");
   if (!box) return;
@@ -1480,6 +1536,10 @@ function bindEvents() {
     const role = $("#doc-role")?.value ?? "planner";
     void addDocuments(input.files, role);
     input.value = "";
+  });
+
+  document.querySelectorAll("[data-fill-target]").forEach((input) => {
+    input.addEventListener("change", () => void loadBriefingFile(input));
   });
 
   $("#doc-list")?.addEventListener("click", (event) => {

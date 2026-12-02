@@ -38,6 +38,7 @@ import type {
   WorkerRole,
 } from "./types.js";
 import {
+  BRIEFING_LIMITS,
   EFFORT_LABELS,
   isEffortLevel,
   normalizeEffortSetting,
@@ -290,8 +291,15 @@ export class Hub {
     if (briefing.goal.length < 3) {
       throw new Error("O objetivo da missão precisa ter pelo menos 3 caracteres.");
     }
-    if (briefing.goal.length > 4000) {
-      throw new Error("O objetivo da missão é longo demais (máximo de 4.000 caracteres).");
+    if (briefing.goal.length > BRIEFING_LIMITS.goal) {
+      throw new Error(
+        `O objetivo da missão é longo demais (máximo de ${BRIEFING_LIMITS.goal.toLocaleString("pt-BR")} caracteres).`,
+      );
+    }
+    if ((briefing.context?.length ?? 0) > BRIEFING_LIMITS.context) {
+      throw new Error(
+        `O contexto da missão é longo demais (máximo de ${BRIEFING_LIMITS.context.toLocaleString("pt-BR")} caracteres).`,
+      );
     }
     if (!WORKER_ROLES.length) throw new Error("Nenhum papel de trabalho configurado.");
 

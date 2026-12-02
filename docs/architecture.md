@@ -48,7 +48,7 @@ O fluxo principal é:
 
 ### 1. Criação
 
-O briefing é normalizado e validado: objetivo obrigatório (3 a 4.000 caracteres), contexto opcional, restrições, entregáveis e critérios de sucesso. A missão nasce no estado `planning` e recebe um `runId`.
+O briefing é normalizado e validado: objetivo obrigatório (3 a 20.000 caracteres), contexto opcional (até 60.000 caracteres), restrições, entregáveis e critérios de sucesso. A missão nasce no estado `planning` e recebe um `runId`. No dashboard, objetivo e contexto também podem ser preenchidos por upload de arquivos de texto.
 
 Opcionalmente, o pedido pode incluir **documentos de apoio por papel ou compartilhados**. Cada documento é validado, salvo em `inputs/<destino>/<documentId>.md` e registrado no `state.json` apenas com metadados. O destino `all` fica em `inputs/all/` e é injetado no planejamento, em todas as tarefas, na revisão e na síntese; os demais destinos continuam restritos ao papel escolhido. O conteúdo é lido do disco na hora de montar cada prompt, então reiniciar a missão não perde os documentos.
 

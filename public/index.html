@@ -9,8 +9,8 @@
       content="Um objetivo, um plano, vários especialistas. Central de trabalho local para equipes de agentes de IA."
     />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=20261202c" />
-    <script src="/app.js?v=20261202c" defer></script>
+    <link rel="stylesheet" href="/styles.css?v=20261202d" />
+    <script src="/app.js?v=20261202d" defer></script>
   </head>
   <body>
     <div class="background-grid" aria-hidden="true"></div>
@@ -48,28 +48,54 @@
           </div>
 
           <form id="mission-form" class="mission-form" novalidate>
-            <label class="field">
-              <span class="field-label">Objetivo <em>obrigatório</em></span>
+            <div class="field">
+              <label class="field-label" for="goal">Objetivo <em>obrigatório</em></label>
               <textarea
                 id="goal"
                 name="goal"
                 rows="4"
-                maxlength="4000"
+                maxlength="20000"
                 placeholder="Ex.: Criar o plano de lançamento de um app de finanças pessoais, do posicionamento à primeira semana no ar."
                 required
               ></textarea>
-            </label>
+              <div class="field-tools">
+                <label class="button button-ghost button-small field-upload">
+                  Carregar arquivo
+                  <input
+                    id="goal-file"
+                    class="sr-only"
+                    type="file"
+                    data-fill-target="goal"
+                    accept=".md,.markdown,.txt,.csv,.json,.yml,.yaml,.xml,text/*"
+                  />
+                </label>
+                <span class="field-note">ou cole até 20.000 caracteres</span>
+              </div>
+            </div>
 
-            <label class="field">
-              <span class="field-label">Contexto <em>opcional</em></span>
+            <div class="field">
+              <label class="field-label" for="context">Contexto <em>opcional</em></label>
               <textarea
                 id="context"
                 name="context"
                 rows="2"
-                maxlength="8000"
+                maxlength="60000"
                 placeholder="Público, restrições, prazo, tom de voz…"
               ></textarea>
-            </label>
+              <div class="field-tools">
+                <label class="button button-ghost button-small field-upload">
+                  Carregar arquivo
+                  <input
+                    id="context-file"
+                    class="sr-only"
+                    type="file"
+                    data-fill-target="context"
+                    accept=".md,.markdown,.txt,.csv,.json,.yml,.yaml,.xml,text/*"
+                  />
+                </label>
+                <span class="field-note">ou cole até 60.000 caracteres</span>
+              </div>
+            </div>
 
             <div class="field doc-field">
               <span class="field-label">Documentos de apoio <em>opcional</em></span>

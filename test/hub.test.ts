@@ -11,6 +11,7 @@ import type {
   Provider,
 } from "../src/providers/types.js";
 import { RunStore } from "../src/store.js";
+import { BRIEFING_LIMITS } from "../src/types.js";
 
 async function makeStore(context: { after: (fn: () => Promise<void>) => void }): Promise<RunStore> {
   const directory = await mkdtemp(join(tmpdir(), "agenthub-test-"));
@@ -21,6 +22,30 @@ async function makeStore(context: { after: (fn: () => Promise<void>) => void }):
 }
 
 const usage = { inputTokens: 12, outputTokens: 24 };
+
+test("startRun rejeita objetivo e contexto acima dos limites", async (t) => {
+  const store = await makeStore(t);
+  const hub = new Hub(store, { providerFactory: () => new MockProvider() });
+  await hub.init();
+
+  await assert.rejects(
+    hub.startRun(
+      { goal: "x".repeat(BRIEFING_LIMITS.goal + 1) },
+      { provider: "mock", model: "limites", concurrency: 1 },
+    ),
+    /objetivo da missão é longo demais/,
+  );
+
+  await assert.rejects(
+    hub.startRun(
+      { goal: "Objetivo válido", context: "y".repeat(BRIEFING_LIMITS.context + 1) },
+      { provider: "mock", model: "limites", concurrency: 1 },
+    ),
+    /contexto da missão é longo demais/,
+  );
+
+  hub.dispose();
+});
 
 test("missão completa passa por plano, revisão, correção e síntese", async (t) => {
   const store = await makeStore(t);

@@ -7,6 +7,7 @@ import { test } from "node:test";
 import type { AppConfig } from "../src/config.js";
 import { createAgentHubServer, type AgentHubServer } from "../src/server.js";
 import type { AgentDocument } from "../src/types.js";
+import { BRIEFING_LIMITS } from "../src/types.js";
 import { VERSION } from "../src/version.js";
 
 interface TestContext {
@@ -121,6 +122,25 @@ test("API valida briefing, rotas e caminhos estáticos", async (t) => {
   });
   assert.equal(tooShort.status, 400);
   assert.match(((await tooShort.json()) as { error: string }).error, /pelo menos 3/);
+
+  const tooLongGoal = await fetch(`${app.url}/api/runs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ goal: "g".repeat(BRIEFING_LIMITS.goal + 1) }),
+  });
+  assert.equal(tooLongGoal.status, 400);
+  assert.match(((await tooLongGoal.json()) as { error: string }).error, /objetivo.*longo demais/);
+
+  const tooLongContext = await fetch(`${app.url}/api/runs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      goal: "Objetivo válido",
+      context: "c".repeat(BRIEFING_LIMITS.context + 1),
+    }),
+  });
+  assert.equal(tooLongContext.status, 400);
+  assert.match(((await tooLongContext.json()) as { error: string }).error, /contexto.*longo demais/);
 
   const invalidProvider = await fetch(`${app.url}/api/runs`, {
     method: "POST",

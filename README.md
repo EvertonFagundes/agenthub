@@ -144,6 +144,10 @@ O dashboard fala com o servidor por **Server-Sent Events**. A cada transição d
 - linha do tempo de eventos;
 - artefatos navegáveis e baixáveis em Markdown.
 
+## Briefing
+
+O campo **Objetivo** aceita até 20.000 caracteres e o **Contexto** até 60.000. Nos dois, o botão **Carregar arquivo** lê `.md`, `.txt`, `.csv` e outros formatos de texto direto para o campo. O arquivo não vira um anexo separado: o conteúdo passa a fazer parte do briefing enviado a todos os agentes.
+
 ## Documentos de apoio
 
 Além do briefing, você pode anexar arquivos de texto para um agente específico ou compartilhar o mesmo conteúdo com todos os agentes. É útil para passar um padrão editorial à Lumen, um checklist à Vega, um briefing de pesquisa à Nova — ou um guia de tom e formato que todo o time precisa seguir.
@@ -388,6 +392,8 @@ curl -X POST http://127.0.0.1:4317/api/runs \
 ```
 
 `effort` é opcional e aceita `auto`, `low`, `medium` ou `high`. Sem o campo, vale o padrão do servidor (`AGENTHUB_EFFORT`).
+
+`goal` aceita até 20.000 caracteres e `context` até 60.000. Valores acima desses limites retornam `400`.
 
 Documentos de apoio podem ser enviados no mesmo `POST`, um por destino:
 

@@ -9,7 +9,7 @@ import { DocumentError, normalizeDocumentInputs } from "./documents.js";
 import { Hub } from "./engine.js";
 import { providerAvailability, isSupportedProvider } from "./providers/index.js";
 import { RunStore } from "./store.js";
-import { isEffortSetting } from "./types.js";
+import { BRIEFING_LIMITS, isEffortSetting } from "./types.js";
 import { nowIso } from "./utils.js";
 import { VERSION } from "./version.js";
 
@@ -298,7 +298,12 @@ async function handleRequest(
 
     const goal = typeof body.goal === "string" ? body.goal.trim() : "";
     if (goal.length < 3) throw new HttpError(400, "Informe um objetivo com pelo menos 3 caracteres.");
-    if (goal.length > 4000) throw new HttpError(400, "O objetivo é longo demais (máximo 4.000 caracteres).");
+    if (goal.length > BRIEFING_LIMITS.goal) {
+      throw new HttpError(
+        400,
+        `O objetivo é longo demais (máximo ${BRIEFING_LIMITS.goal.toLocaleString("pt-BR")} caracteres).`,
+      );
+    }
 
     const provider = typeof body.provider === "string" ? body.provider.trim().toLowerCase() : config.provider;
     if (!isSupportedProvider(provider)) {
@@ -335,8 +340,13 @@ async function handleRequest(
       }
       effort = body.effort;
     }
-    const context =
-      typeof body.context === "string" ? body.context.trim().slice(0, 8000) : undefined;
+    const context = typeof body.context === "string" ? body.context.trim() : undefined;
+    if ((context?.length ?? 0) > BRIEFING_LIMITS.context) {
+      throw new HttpError(
+        400,
+        `O contexto é longo demais (máximo ${BRIEFING_LIMITS.context.toLocaleString("pt-BR")} caracteres).`,
+      );
+    }
 
     let documents: ReturnType<typeof normalizeDocumentInputs>;
     try {
