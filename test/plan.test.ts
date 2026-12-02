@@ -89,3 +89,77 @@ test("normalizePlan limita o plano a 8 tarefas", () => {
 
   assert.equal(normalizePlan({ plan: tasks })?.length, 8);
 });
+
+test("normalizePlan usa o esforço por tarefa no modo automático", () => {
+  const plan = normalizePlan(
+    {
+      plan: [
+        {
+          id: "t1",
+          title: "Tarefa simples",
+          role: "writing",
+          effort: "low",
+          dependsOn: [],
+          acceptanceCriteria: ["ok"],
+        },
+        {
+          id: "t2",
+          title: "Tarefa profunda",
+          role: "research",
+          effort: "high",
+          dependsOn: ["t1"],
+          acceptanceCriteria: ["ok"],
+        },
+        {
+          id: "t3",
+          title: "Sem esforço declarado",
+          role: "design",
+          dependsOn: [],
+          acceptanceCriteria: ["ok"],
+        },
+      ],
+    },
+    "auto",
+  );
+
+  assert.equal(plan?.[0]?.effort, "low");
+  assert.equal(plan?.[1]?.effort, "high");
+  assert.equal(plan?.[2]?.effort, "medium");
+});
+
+test("normalizePlan aplica esforço fixo a todas as tarefas", () => {
+  const plan = normalizePlan(
+    {
+      plan: [
+        {
+          id: "t1",
+          title: "Pesquisa",
+          role: "research",
+          effort: "low",
+          dependsOn: [],
+          acceptanceCriteria: ["ok"],
+        },
+        {
+          id: "t2",
+          title: "Texto",
+          role: "writing",
+          effort: "high",
+          dependsOn: ["t1"],
+          acceptanceCriteria: ["ok"],
+        },
+      ],
+    },
+    "medium",
+  );
+
+  assert.deepEqual(plan?.map((task) => task.effort), ["medium", "medium"]);
+});
+
+test("defaultPlan herda o esforço fixo da missão", () => {
+  const low = defaultPlan("Plano simples", "low");
+  assert.ok(low.every((task) => task.effort === "low"));
+
+  const auto = defaultPlan("Plano automático");
+  assert.ok(auto.every((task) => task.effort));
+  assert.ok(auto.some((task) => task.effort === "high"));
+});

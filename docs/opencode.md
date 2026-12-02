@@ -281,11 +281,30 @@ O processo do OpenCode herda o ambiente do servidor da AgentHub, incluindo chave
 | `AGENTHUB_OPENCODE_AGENTS` | — | Mapa JSON `papel → agente`; sobrepõe o atalho. |
 | `AGENTHUB_OPENCODE_BIN` | `opencode` | Executável do CLI. |
 | `AGENTHUB_OPENCODE_MODEL` | — | Modelo opcional no formato `provider/modelo`. |
+| `AGENTHUB_OPENCODE_EFFORT_MODELS` | — | JSON `esforço → provider/modelo#variante` para trocar o modelo por esforço. |
 | `AGENTHUB_OPENCODE_CWD` | diretório atual | Diretório de trabalho dos agentes. |
 | `AGENTHUB_OPENCODE_TIMEOUT_MS` | `600000` | Timeout por chamada, em ms. |
 | `AGENTHUB_OPENCODE_ALLOW_TOOLS` | `false` | Remove a instrução de não usar ferramentas. |
 | `AGENTHUB_OPENCODE_AUTO` | `false` | Passa `--auto` ao OpenCode. |
 | `AGENTHUB_OPENCODE_STANDALONE` | `false` | Passa `--standalone`, usando um servidor privado. |
+
+## Escolher o esforço
+
+A AgentHub aceita `auto`, `low`, `medium` e `high` no dashboard, na API (`"effort"`) e na CLI (`--effort`). Em todos os casos, a diretiva de esforço entra no prompt enviado ao agente.
+
+No modo `auto`, Atlas escolhe o esforço de cada tarefa no próprio plano. O dashboard mostra o nível no cartão da tarefa e a revisão continua usando um padrão mínimo de qualidade.
+
+### Controle real por variantes do modelo
+
+O OpenCode aceita `--model provider/modelo#variante`. Se o seu modelo tiver variantes de raciocínio, mapeie cada nível:
+
+```powershell
+$env:AGENTHUB_OPENCODE_EFFORT_MODELS = '{"low":"opencode/modelo#low","medium":"opencode/modelo#medium","high":"opencode/modelo#high"}'
+```
+
+O adaptador usa a variante quando `meta.effort` existe; sem mapeamento, usa `AGENTHUB_OPENCODE_MODEL` ou o modelo padrão do agente. As variantes precisam existir de verdade: um nome inventado faz o CLI falhar na resolução do modelo. Consulte `opencode models` e a documentação do provider antes de configurar.
+
+Sem variantes, o esforço continua funcionando por instrução no prompt — a diferença é que o modelo não muda.
 
 ## Tempo, custo e concorrência
 
@@ -316,6 +335,7 @@ $env:AGENTHUB_AUTO_RETRY_DELAY_MS = "15000"
 | `Provider opencode sem agentes` | Nenhum mapa/atalho definido. | Defina `AGENTHUB_OPENCODE_AGENT` ou `AGENTHUB_OPENCODE_AGENTS`. |
 | `Nenhum agente mapeado para o papel...` | O mapa não cobre o papel e não há fallback. | Adicione a chave do papel ou defina o agente único. |
 | `OpenCode saiu com código 1` | Agente inexistente, modo inválido, modelo sem acesso ou erro de autenticação. | Rode o mesmo comando manualmente e leia a mensagem extraída do evento `error`. |
+| `model not found` / erro ao resolver variante | `AGENTHUB_OPENCODE_EFFORT_MODELS` aponta para uma variante que não existe. | Confira `opencode models` ou remova o mapeamento; o prompt continua aplicando o esforço. |
 | `não retornou texto` | O agente não produziu uma resposta final. | Verifique autenticação/modelo e teste `opencode run --agent <id> "Responda OK"`. |
 | Timeout | Tarefa longa ou modelo lento. | Aumente `AGENTHUB_OPENCODE_TIMEOUT_MS` e reduza a concorrência. |
 | Agente pede permissão e trava | Permissão `ask` no OpenCode. | Use um agente somente leitura ou configure `--auto` com cautela. |

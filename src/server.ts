@@ -9,6 +9,7 @@ import { DocumentError, normalizeDocumentInputs } from "./documents.js";
 import { Hub } from "./engine.js";
 import { providerAvailability, isSupportedProvider } from "./providers/index.js";
 import { RunStore } from "./store.js";
+import { isEffortSetting } from "./types.js";
 import { nowIso } from "./utils.js";
 import { VERSION } from "./version.js";
 
@@ -266,6 +267,7 @@ async function handleRequest(
         provider: config.provider,
         model: config.model,
         concurrency: config.concurrency,
+        effort: config.effort,
       },
     });
     return;
@@ -288,6 +290,7 @@ async function handleRequest(
         provider: "mock",
         model: "simulação local",
         concurrency: demoConcurrency,
+        effort: config.effort,
       });
       sendJson(res, 201, { run });
       return;
@@ -322,6 +325,16 @@ async function handleRequest(
       typeof body.concurrency === "number" && Number.isFinite(body.concurrency)
         ? Math.max(1, Math.min(6, Math.round(body.concurrency)))
         : config.concurrency;
+    let effort = config.effort;
+    if (body.effort !== undefined) {
+      if (!isEffortSetting(body.effort)) {
+        throw new HttpError(
+          400,
+          'Esforço inválido. Use "auto", "low", "medium" ou "high".',
+        );
+      }
+      effort = body.effort;
+    }
     const context =
       typeof body.context === "string" ? body.context.trim().slice(0, 8000) : undefined;
 
@@ -341,7 +354,7 @@ async function handleRequest(
         deliverables: stringList(body.deliverables),
         successCriteria: stringList(body.successCriteria),
       },
-      { provider, model, concurrency },
+      { provider, model, concurrency, effort },
       documents,
     );
 

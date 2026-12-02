@@ -22,6 +22,7 @@ async function startServer(context: TestContext): Promise<AgentHubServer> {
     provider: "mock",
     model: "simulação",
     concurrency: 2,
+    effort: "auto",
     openBrowser: false,
     autoRetry: {
       enabled: false,
@@ -93,10 +94,12 @@ test("servidor expõe health, dashboard e cabeçalhos de segurança", async (t) 
     ok: boolean;
     version: string;
     providers: { mock: boolean };
+    defaults: { effort: string };
   };
   assert.equal(payload.ok, true);
   assert.equal(payload.version, VERSION);
   assert.equal(payload.providers.mock, true);
+  assert.equal(payload.defaults.effort, "auto");
 
   const index = await fetch(`${app.url}/`);
   assert.equal(index.status, 200);
@@ -125,6 +128,24 @@ test("API valida briefing, rotas e caminhos estáticos", async (t) => {
     body: JSON.stringify({ goal: "Objetivo válido", provider: "inexistente" }),
   });
   assert.equal(invalidProvider.status, 400);
+
+  const invalidEffort = await fetch(`${app.url}/api/runs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ goal: "Objetivo válido", effort: "turbo" }),
+  });
+  assert.equal(invalidEffort.status, 400);
+  assert.match(((await invalidEffort.json()) as { error: string }).error, /Esforço inválido/);
+
+  const lowEffort = await fetch(`${app.url}/api/runs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ goal: "Missão rápida de teste", effort: "low" }),
+  });
+  assert.equal(lowEffort.status, 201);
+  const lowRun = (await lowEffort.json()) as { run: { id: string; effort: string } };
+  assert.equal(lowRun.run.effort, "low");
+  await fetch(`${app.url}/api/runs/${lowRun.run.id}/cancel`, { method: "POST" });
 
   const missing = await fetch(`${app.url}/api/nao-existe`);
   assert.equal(missing.status, 404);

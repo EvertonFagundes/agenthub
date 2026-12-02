@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
-import { OpenAIProvider } from "../src/providers/openai.js";
+import { OpenAIProvider, supportsReasoningEffort } from "../src/providers/openai.js";
 
 async function listen(server: Server): Promise<number> {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -62,6 +62,71 @@ test("OpenAIProvider chama /chat/completions e interpreta a resposta", async (t)
   assert.equal(messages[0]?.role, "system");
   assert.equal(messages[0]?.content, "sistema");
   assert.equal(messages[1]?.role, "user");
+});
+
+test("OpenAIProvider envia reasoning_effort para modelos compatíveis", async (t) => {
+  let requestBody: Record<string, unknown> = {};
+
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    requestBody = JSON.parse(body) as Record<string, unknown>;
+
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ choices: [{ message: { content: "ok" } }] }));
+  });
+
+  const port = await listen(server);
+  t.after(() => close(server));
+
+  const provider = new OpenAIProvider({
+    apiKey: "secret",
+    baseUrl: `http://127.0.0.1:${port}/v1`,
+    model: "gpt-5.1",
+  });
+
+  await provider.complete({
+    system: "s",
+    user: "u",
+    meta: { kind: "task", effort: "low" },
+  });
+
+  assert.equal(requestBody.reasoning_effort, "low");
+  assert.equal("temperature" in requestBody, false);
+});
+
+test("OpenAIProvider não envia reasoning_effort para modelos sem suporte", async (t) => {
+  let requestBody: Record<string, unknown> = {};
+
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    requestBody = JSON.parse(body) as Record<string, unknown>;
+
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ choices: [{ message: { content: "ok" } }] }));
+  });
+
+  const port = await listen(server);
+  t.after(() => close(server));
+
+  const provider = new OpenAIProvider({
+    apiKey: "secret",
+    baseUrl: `http://127.0.0.1:${port}/v1`,
+    model: "gpt-4.1-mini",
+  });
+
+  await provider.complete({
+    system: "s",
+    user: "u",
+    meta: { kind: "task", effort: "high" },
+  });
+
+  assert.equal("reasoning_effort" in requestBody, false);
+  assert.equal(typeof requestBody.temperature, "number");
+  assert.equal(supportsReasoningEffort("o3-mini"), true);
+  assert.equal(supportsReasoningEffort("gpt-5"), true);
+  assert.equal(supportsReasoningEffort("gpt-4.1-mini"), false);
 });
 
 test("OpenAIProvider expõe erros da API com contexto", async (t) => {

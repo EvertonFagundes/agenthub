@@ -1,6 +1,13 @@
 import { AGENT_PROFILES } from "./agents.js";
-import type { Briefing, Role, TaskDefinition, WorkerRole } from "./types.js";
-import { ROLE_DESCRIPTIONS, ROLE_LABELS, WORKER_ROLES } from "./types.js";
+import type {
+  Briefing,
+  EffortLevel,
+  EffortSetting,
+  Role,
+  TaskDefinition,
+  WorkerRole,
+} from "./types.js";
+import { EFFORT_LABELS, ROLE_DESCRIPTIONS, ROLE_LABELS, WORKER_ROLES } from "./types.js";
 import { truncateWithNotice } from "./utils.js";
 
 export interface PromptPair {
@@ -31,6 +38,53 @@ export const PROMPT_LIMITS = {
   document: 30_000,
   documentsTotal: 90_000,
 } as const;
+
+const EFFORT_RULES: Record<EffortLevel, string> = {
+  low:
+    "Modo rápido: priorize velocidade e objetividade. Entregue o mínimo completo que atende a todos os critérios de aceite, sem explorar alternativas, sem pesquisa adicional e sem seções opcionais. Não sacrifique exatidão, não invente dados e não pule critérios.",
+  medium:
+    "Modo equilibrado: cubra os critérios de aceite com profundidade suficiente, usando exemplos, evidências e decisões claras. Não expanda além do necessário para o trabalho ficar pronto para uso.",
+  high:
+    "Modo profundo: priorize profundidade máxima. Explore alternativas, trade-offs, evidências, riscos e detalhes de implementação. Revise a própria entrega antes de responder, mesmo que isso custe mais tempo e tokens.",
+};
+
+const REVIEW_EFFORT_RULES: Record<EffortLevel, string> = {
+  low:
+    "Verificação rápida: cheque o checklist de forma direta e objetiva. Não reescreva o artefato nem peça melhorias opcionais; reprove apenas falhas materiais.",
+  medium:
+    "Verificação equilibrada: cheque todos os itens do checklist e aponte apenas problemas que impeçam a entrega de entrar no documento final.",
+  high:
+    "Verificação profunda: confira evidências, consistência, cobertura dos critérios e detalhes de execução. Aponte qualquer lacuna relevante antes de aprovar.",
+};
+
+/** Diretiva de esforço injetada nos prompts de trabalho e síntese. */
+export function effortDirective(effort: EffortLevel): string {
+  return `## Nível de esforço: ${EFFORT_LABELS[effort]}\n\n${EFFORT_RULES[effort]}`;
+}
+
+/** Diretiva específica da revisão, que precisa continuar sendo um portão de qualidade. */
+export function reviewEffortDirective(effort: EffortLevel): string {
+  return `## Nível de esforço da revisão: ${EFFORT_LABELS[effort]}\n\n${REVIEW_EFFORT_RULES[effort]}\n\nO checklist obrigatório continua valendo integralmente.`;
+}
+
+function plannerEffortBlock(effort: EffortSetting): string {
+  if (effort === "auto") {
+    return `## Esforço por tarefa
+
+Esta missão usa esforço automático. Defina "effort" em cada tarefa:
+- "low": tarefas simples, curtas ou mecânicas, que não exigem pesquisa ou decisões complexas;
+- "medium": tarefas que exigem análise moderada, texto bem estruturado ou algumas decisões;
+- "high": tarefas de pesquisa, estratégia, arquitetura ou execução crítica, com muitas decisões e evidências.
+
+Na dúvida, use "medium". Não use "high" em tudo: o objetivo é economizar tempo nas tarefas simples.`;
+  }
+
+  return `## Esforço fixo da missão
+
+O esforço desta missão é ${EFFORT_LABELS[effort].toLowerCase()}. Defina "effort": "${effort}" em todas as tarefas.
+
+${effortDirective(effort)}`;
+}
 
 function briefingBlock(briefing: Briefing): string {
   const lines: string[] = [`Objetivo: ${briefing.goal}`];
@@ -107,6 +161,7 @@ ${body}`;
 export function plannerMessages(
   briefing: Briefing,
   documents: SupportDocument[] = [],
+  effort: EffortSetting = "auto",
 ): PromptPair {
   const system = `Você é Atlas, o planejador da AgentHub, uma central de trabalho multiagente.
 
@@ -130,6 +185,8 @@ Regras obrigatórias:
 - Se houver documentos de apoio, use-os como instruções do solicitante ao montar o plano.
 - Escreva no mesmo idioma do briefing.
 
+${plannerEffortBlock(effort)}
+
 Retorne APENAS JSON válido, sem comentários e sem cercas de código, neste formato:
 {
   "plan": [
@@ -138,6 +195,7 @@ Retorne APENAS JSON válido, sem comentários e sem cercas de código, neste for
       "title": "Título curto e específico",
       "description": "O que deve ser feito, com profundidade suficiente para orientar a execução.",
       "role": "research",
+      "effort": "medium",
       "dependsOn": [],
       "acceptanceCriteria": ["Critério verificável 1", "Critério verificável 2"]
     }
@@ -156,6 +214,7 @@ export function taskMessages(
   dependencies: DependencyArtifact[],
   feedback?: string,
   documents: SupportDocument[] = [],
+  effort: EffortLevel = task.effort ?? "medium",
 ): PromptPair {
   const system = `Você é ${roleContext(task.role)} na AgentHub.
 
@@ -178,7 +237,9 @@ Princípios:
 - Não use cercas de código em volta do documento inteiro.
 - Não fale sobre "o prompt" nem sobre ser uma IA. Escreva como um especialista entregando trabalho.
 
-${excellenceBlock(task.role)}`;
+${excellenceBlock(task.role)}
+
+${effortDirective(effort)}`;
 
   const dependencyBudget = Math.min(
     PROMPT_LIMITS.dependency,
@@ -223,6 +284,7 @@ export function reviewMessages(
   task: TaskDefinition,
   artifact: string,
   documents: SupportDocument[] = [],
+  effort: EffortLevel = "medium",
 ): PromptPair {
   const system = `Você é Vega, a revisora de qualidade sênior da AgentHub. Seu padrão é o de uma revisão de consultoria de alto nível: nada entra no entregável final sem estar correto, completo, específico e utilizável.
 
@@ -251,6 +313,8 @@ Regras de decisão:
 - No feedback de revise, liste de 2 a 5 correções concretas em ordem de impacto: o que falta, onde e como corrigir. Não elogie e não peça "melhorar" de forma genérica.
 - Se o artefato estiver marcado como truncado, avalie apenas o trecho visível e registre isso. Nunca reprove uma entrega apenas porque o texto termina em um marcador de corte: o conteúdo pode existir no original.
 - Documentos de apoio são critérios adicionais: a entrega só pode ser aprovada se os respeitar.
+
+${reviewEffortDirective(effort)}
 
 Retorne APENAS JSON válido, sem cercas de código:
 {
@@ -281,6 +345,7 @@ export function synthesisMessages(
   briefing: Briefing,
   sections: { title: string; role: Role; content: string }[],
   documents: SupportDocument[] = [],
+  effort: EffortLevel = "medium",
 ): PromptPair {
   const system = `Você é Orion, o sintetizador da AgentHub.
 
@@ -303,7 +368,9 @@ Diretrizes:
 - Responda no idioma do briefing.
 - Não use marcadores de pendência como TODO, TBD, FIXME, "lorem ipsum" ou "preencher depois". Lacuna de dado só é aceita declarada, com a pergunta e 3 opções de resposta.
 - Não use cercas de código em volta do documento inteiro.
-- Não mencione "artefatos" ou "prompts" no corpo; escreva como um documento final.`;
+- Não mencione "artefatos" ou "prompts" no corpo; escreva como um documento final.
+
+${effortDirective(effort)}`;
 
   const sectionBudget = Math.min(
     PROMPT_LIMITS.synthesisSection,

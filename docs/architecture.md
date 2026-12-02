@@ -163,7 +163,7 @@ Cada missão vive em:
             └── report.md
 ```
 
-- `state.json` guarda briefing, status, documentos (metadados), tarefas, agentes, eventos, artefatos e estatísticas.
+- `state.json` guarda briefing, status, esforço, documentos (metadados), tarefas, agentes, eventos, artefatos e estatísticas.
 - A escrita usa arquivo temporário + `rename`, com fila por missão, para evitar JSON truncado.
 - Nomes de arquivo e ids são validados contra travessia de diretório.
 - Não há banco de dados. Para apagar uma missão, basta remover a pasta.
@@ -182,7 +182,22 @@ Cada missão vive em:
 | `POST` | `/api/runs/:id/cancel` | Cancela a missão. |
 | `POST` | `/api/runs/:id/retry` | Reinicia uma missão falha ou cancelada preservando o trabalho aprovado. |
 
-O corpo de `POST /api/runs` aceita `goal`, `context`, `constraints`, `deliverables`, `successCriteria`, `provider`, `model`, `concurrency` e `documents`. Cada item de `documents` tem `role`, `filename` e `content`; os limites são 60.000 caracteres por documento, 12 documentos e 240.000 no total. Conteúdo binário é rejeitado.
+O corpo de `POST /api/runs` aceita `goal`, `context`, `constraints`, `deliverables`, `successCriteria`, `provider`, `model`, `concurrency`, `effort` e `documents`. Cada item de `documents` tem `role`, `filename` e `content`; os limites são 60.000 caracteres por documento, 12 documentos e 240.000 no total. Conteúdo binário é rejeitado.
+
+`effort` aceita `auto`, `low`, `medium` ou `high`; valores desconhecidos retornam `400`. No modo `auto`, o plano normalizado carrega `task.effort` e o valor efetivo segue no `CompletionMeta` de cada chamada.
+
+### Controle de esforço
+
+O esforço é resolvido em duas camadas:
+
+1. **missão** — `auto` ou um nível fixo (`low`, `medium`, `high`), persistido em `RunState.effort`;
+2. **tarefa** — `TaskDefinition.effort`, definido pelo planejador no modo automático ou herdado da missão no modo fixo.
+
+No modo `auto`, `normalizePlan` valida o `effort` devolvido pelo planejador. Se o campo faltar, usa um fallback por papel: pesquisa, análise e execução ficam em `high`; conteúdo e design, em `medium`. No modo fixo, todas as tarefas são sobrescritas pelo nível escolhido.
+
+Cada prompt recebe uma diretiva diferente: `low` pede o mínimo completo sem pesquisa adicional, `medium` equilibra profundidade e velocidade, e `high` exige alternativas, evidências e revisão. A revisão tem uma diretiva própria para continuar sendo um portão de qualidade.
+
+Providers podem usar `meta.effort` de forma nativa: o OpenCode troca o modelo por uma variante configurada em `AGENTHUB_OPENCODE_EFFORT_MODELS`; o OpenAI envia `reasoning_effort` quando o modelo é compatível. Sem essas opções, a diretiva no prompt continua valendo.
 
 ### Retomada
 

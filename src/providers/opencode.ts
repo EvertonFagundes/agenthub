@@ -1,5 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { ROLE_LABELS, WORKER_ROLES, type Role } from "../types.js";
+import {
+  EFFORT_LEVELS,
+  ROLE_LABELS,
+  WORKER_ROLES,
+  type EffortLevel,
+  type Role,
+} from "../types.js";
 import { estimateTokens, truncate } from "../utils.js";
 import type {
   CompletionMeta,
@@ -27,6 +33,9 @@ const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@#-]*$/;
 
 export type AgentMap = Partial<Record<Role, string>>;
 
+/** Mapa esforço -> modelo do OpenCode, no formato provider/modelo#variante. */
+export type EffortModelMap = Partial<Record<EffortLevel, string>>;
+
 export interface OpenCodeProviderOptions {
   /** Mapa papel -> id do agente do OpenCode. */
   agents?: AgentMap;
@@ -36,6 +45,8 @@ export interface OpenCodeProviderOptions {
   bin?: string;
   /** Modelo opcional no formato provider/modelo. */
   model?: string;
+  /** Modelos por esforço; use variantes reais do modelo, se existirem. */
+  effortModels?: EffortModelMap;
   /** Diretório de trabalho passado ao processo. */
   cwd?: string;
   /** Timeout por chamada, em milissegundos. */
@@ -137,6 +148,49 @@ export function parseAgentMap(raw: string | undefined): AgentMap {
 
   if (Object.keys(map).length === 0) {
     throw new Error("AGENTHUB_OPENCODE_AGENTS não definiu nenhum papel.");
+  }
+
+  return map;
+}
+
+/**
+ * Converte AGENTHUB_OPENCODE_EFFORT_MODELS em um mapa esforço -> modelo.
+ * O valor precisa usar o formato aceito por `opencode run --model`, incluindo
+ * uma variante existente quando o objetivo for controlar o esforço real.
+ */
+export function parseEffortModelMap(raw: string | undefined): EffortModelMap {
+  if (!raw?.trim()) return {};
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(
+      'AGENTHUB_OPENCODE_EFFORT_MODELS deve ser um JSON válido. Exemplo: {"low":"opencode/modelo#low","high":"opencode/modelo#high"}',
+    );
+  }
+
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("AGENTHUB_OPENCODE_EFFORT_MODELS deve ser um objeto JSON de esforço para modelo.");
+  }
+
+  const map: EffortModelMap = {};
+  for (const [level, value] of Object.entries(parsed)) {
+    if (!(EFFORT_LEVELS as readonly string[]).includes(level)) {
+      throw new Error(
+        `Esforço desconhecido em AGENTHUB_OPENCODE_EFFORT_MODELS: "${level}". Use: ${EFFORT_LEVELS.join(", ")}.`,
+      );
+    }
+    if (typeof value !== "string" || !value.trim()) {
+      throw new Error(`O modelo do esforço "${level}" deve ser uma string não vazia.`);
+    }
+    const model = value.trim();
+    if (!MODEL_ID_PATTERN.test(model)) {
+      throw new Error(
+        `Modelo inválido para o esforço "${level}": "${model}". Use o formato provider/modelo#variante, sem espaços.`,
+      );
+    }
+    map[level as EffortLevel] = model;
   }
 
   return map;
@@ -508,6 +562,7 @@ export class OpenCodeProvider implements Provider {
   private readonly defaultAgent?: string;
   private readonly bin: string;
   private readonly cliModel?: string;
+  private readonly effortModels: EffortModelMap;
   private readonly cwd: string;
   private readonly timeoutMs: number;
   private readonly allowTools: boolean;
@@ -532,6 +587,8 @@ export class OpenCodeProvider implements Provider {
       : undefined;
     this.bin = options.bin?.trim() || env.AGENTHUB_OPENCODE_BIN?.trim() || "opencode";
     this.cliModel = (options.model ?? env.AGENTHUB_OPENCODE_MODEL)?.trim() || undefined;
+    this.effortModels =
+      options.effortModels ?? parseEffortModelMap(env.AGENTHUB_OPENCODE_EFFORT_MODELS);
     this.model = this.cliModel ?? "agentes do OpenCode";
     this.cwd = options.cwd ?? (env.AGENTHUB_OPENCODE_CWD?.trim() || process.cwd());
     this.timeoutMs =
@@ -552,13 +609,19 @@ export class OpenCodeProvider implements Provider {
     return agent;
   }
 
+  /** Modelo específico do esforço, quando configurado; senão, o modelo padrão. */
+  private modelFor(effort: EffortLevel | undefined): string | undefined {
+    if (effort && this.effortModels[effort]) return this.effortModels[effort];
+    return this.cliModel;
+  }
+
   async complete(request: CompletionRequest): Promise<CompletionResult> {
     const role = actingRole(request.meta);
     const agent = this.agentFor(role);
     const prompt = buildOpenCodePrompt(request, this.allowTools);
     const args = buildOpenCodeArgs({
       agent,
-      model: this.cliModel,
+      model: this.modelFor(request.meta.effort),
       auto: this.auto,
       standalone: this.standalone,
     });

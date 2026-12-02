@@ -3,7 +3,9 @@ import { test } from "node:test";
 import {
   MIN_APPROVAL_SCORE,
   PROMPT_LIMITS,
+  effortDirective,
   plannerMessages,
+  reviewEffortDirective,
   reviewMessages,
   synthesisMessages,
   taskMessages,
@@ -168,4 +170,37 @@ test("prompts orientam geração de arquivos reais e seu registro", () => {
     { title: "Pesquisa", role: "research", content: "# Entrega" },
   ]);
   assert.match(synthesis.system, /Arquivos gerados/);
+});
+
+test("plannerMessages pede esforço por tarefa no modo automático", () => {
+  const prompt = plannerMessages(briefing, [], "auto");
+
+  assert.match(prompt.system, /Esforço por tarefa/);
+  assert.match(prompt.system, /"effort": "medium"/);
+  assert.match(prompt.system, /Não use "high" em tudo/);
+});
+
+test("plannerMessages fixa o esforço da missão quando escolhido", () => {
+  const prompt = plannerMessages(briefing, [], "low");
+
+  assert.match(prompt.system, /Esforço fixo da missão/);
+  assert.match(prompt.system, /"effort": "low"/);
+  assert.match(prompt.system, /Modo rápido/);
+});
+
+test("taskMessages e reviewMessages adaptam a diretiva ao esforço", () => {
+  const lowTask = taskMessages(briefing, task, [], undefined, [], "low");
+  assert.match(lowTask.system, /Nível de esforço: Baixo/);
+  assert.match(lowTask.system, /Modo rápido/);
+
+  const highTask = taskMessages(briefing, task, [], undefined, [], "high");
+  assert.match(highTask.system, /Nível de esforço: Alto/);
+  assert.match(highTask.system, /Modo profundo/);
+
+  const lowReview = reviewMessages(briefing, task, "# Entrega", [], "low");
+  assert.match(lowReview.system, /Verificação rápida/);
+  assert.match(lowReview.system, /checklist obrigatório continua valendo/);
+
+  assert.match(effortDirective("medium"), /Modo equilibrado/);
+  assert.match(reviewEffortDirective("high"), /Verificação profunda/);
 });

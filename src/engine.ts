@@ -25,6 +25,8 @@ import type {
   AgentInfo,
   Artifact,
   Briefing,
+  EffortLevel,
+  EffortSetting,
   ReviewResult,
   Role,
   RunEvent,
@@ -35,7 +37,13 @@ import type {
   TaskState,
   WorkerRole,
 } from "./types.js";
-import { ROLE_LABELS, WORKER_ROLES } from "./types.js";
+import {
+  EFFORT_LABELS,
+  isEffortLevel,
+  normalizeEffortSetting,
+  ROLE_LABELS,
+  WORKER_ROLES,
+} from "./types.js";
 import {
   cleanMarkdown,
   extractJson,
@@ -233,6 +241,7 @@ export class Hub {
         status: state.status,
         provider: state.provider,
         model: state.model,
+        effort: state.effort,
         startedAt: state.startedAt,
         finishedAt: state.finishedAt,
         tasksDone: state.tasks.filter((task) => task.status === "done").length,
@@ -291,6 +300,7 @@ export class Hub {
     const provider = this.providerFactory(options.provider, options.model);
     const id = uid("run");
     const concurrency = Math.max(1, Math.min(6, Math.round(options.concurrency) || 3));
+    const effort = normalizeEffortSetting(options.effort);
 
     const documents: AgentDocument[] = [];
     for (const document of normalizedDocuments) {
@@ -313,6 +323,7 @@ export class Hub {
       provider: provider.kind,
       model: provider.model,
       concurrency,
+      effort,
       startedAt: nowIso(),
       documents,
       tasks: [],
@@ -333,6 +344,14 @@ export class Hub {
       state,
       "run.created",
       `Missão criada. Até ${concurrency} tarefas podem rodar em paralelo.`,
+      "info",
+    );
+    this.emit(
+      state,
+      "run.effort",
+      effort === "auto"
+        ? "Esforço automático: Atlas vai definir o nível de cada tarefa conforme a complexidade."
+        : `Esforço ${EFFORT_LABELS[effort].toLowerCase()} para todas as etapas da missão.`,
       "info",
     );
     if (documents.length > 0) {
@@ -395,6 +414,7 @@ export class Hub {
       throw new Error("Esta missão já foi concluída; não há nada para reiniciar.");
     }
 
+    state.effort = normalizeEffortSetting(state.effort);
     this.cancelAutoRetry(runId);
 
     const provider = this.providerFactory(state.provider, state.model);
@@ -568,6 +588,18 @@ export class Hub {
     if (state.events.length > MAX_EVENTS) {
       state.events.splice(0, state.events.length - MAX_EVENTS);
     }
+  }
+
+  /** Esforço efetivo de uma tarefa, com fallback para missões antigas. */
+  private taskEffort(state: RunState, task: TaskState): EffortLevel {
+    if (isEffortLevel(task.effort)) return task.effort;
+    if (state.effort && state.effort !== "auto") return state.effort;
+    return "medium";
+  }
+
+  /** Esforço de etapas que não pertencem a uma tarefa específica. */
+  private missionEffort(state: RunState): EffortLevel {
+    return state.effort && state.effort !== "auto" ? state.effort : "medium";
   }
 
   private agent(state: RunState, role: Role): AgentInfo {
@@ -765,18 +797,19 @@ export class Hub {
     let plan = null as ReturnType<typeof normalizePlan>;
     let providerFailure: unknown = null;
     const documents = await this.documentsFor(state, "planner");
+    const plannerEffort: EffortLevel = this.missionEffort(state);
 
     for (let attempt = 1; attempt <= 2 && !plan; attempt += 1) {
       this.ensureActive(signal);
       try {
-        const prompt = plannerMessages(state.briefing, documents);
+        const prompt = plannerMessages(state.briefing, documents, state.effort);
         const result = await provider.complete({
           ...prompt,
-          meta: { kind: "plan", goal: state.briefing.goal },
+          meta: { kind: "plan", goal: state.briefing.goal, effort: plannerEffort },
           signal,
         });
         this.addUsage(state, result);
-        plan = normalizePlan(extractJson<unknown>(result.text));
+        plan = normalizePlan(extractJson<unknown>(result.text), state.effort);
 
         if (!plan) {
           this.emit(
@@ -800,7 +833,7 @@ export class Hub {
       if (providerFailure) {
         throw new Error(`Falha ao planejar a missão: ${errorMessage(providerFailure)}`);
       }
-      plan = defaultPlan(state.briefing.goal);
+      plan = defaultPlan(state.briefing.goal, state.effort);
       this.emit(
         state,
         "planning.fallback",
@@ -953,13 +986,21 @@ export class Hub {
         this.emit(
           state,
           "task.started",
-          `${worker.name} começou "${task.title}"${task.attempts > 0 ? ` (revisão ${task.attempts + 1}/${task.maxAttempts})` : ""}.`,
+          `${worker.name} começou "${task.title}" (esforço ${EFFORT_LABELS[this.taskEffort(state, task)].toLowerCase()}${task.attempts > 0 ? ` · revisão ${task.attempts + 1}/${task.maxAttempts}` : ""}).`,
           "info",
           { taskId: task.id, agentId: worker.id },
         );
         this.publish(state);
 
-        const prompt = taskMessages(state.briefing, task, dependencies, feedback, documents);
+        const effort = this.taskEffort(state, task);
+        const prompt = taskMessages(
+          state.briefing,
+          task,
+          dependencies,
+          feedback,
+          documents,
+          effort,
+        );
         const result = await this.completeWithRetry(
           state,
           provider,
@@ -972,6 +1013,7 @@ export class Hub {
             taskTitle: task.title,
             attempt: task.attempts + 1,
             feedback,
+            effort,
           },
           signal,
           worker.name,
@@ -1112,11 +1154,12 @@ export class Hub {
     task.status = "reviewing";
     let review: ReviewResult | null = null;
     const documents = await this.documentsFor(state, "reviewer");
+    const reviewEffort = this.missionEffort(state);
 
     for (let attempt = 1; attempt <= 2 && !review; attempt += 1) {
       this.ensureActive(signal);
       try {
-        const prompt = reviewMessages(state.briefing, task, artifact, documents);
+        const prompt = reviewMessages(state.briefing, task, artifact, documents, reviewEffort);
         const result = await provider.complete({
           ...prompt,
           meta: {
@@ -1126,6 +1169,7 @@ export class Hub {
             taskId: task.id,
             taskTitle: task.title,
             attempt: task.attempts + 1,
+            effort: reviewEffort,
           },
           signal,
         });
@@ -1318,14 +1362,15 @@ export class Hub {
 
     let finalContent: string;
     const documents = await this.documentsFor(state, "synthesizer");
+    const synthesisEffort = this.missionEffort(state);
 
     try {
-      const prompt = synthesisMessages(state.briefing, sections, documents);
+      const prompt = synthesisMessages(state.briefing, sections, documents, synthesisEffort);
       const result = await this.completeWithRetry(
         state,
         provider,
         prompt,
-        { kind: "synthesize", goal: state.briefing.goal, sections },
+        { kind: "synthesize", goal: state.briefing.goal, sections, effort: synthesisEffort },
         signal,
         orion.name,
       );
@@ -1481,7 +1526,7 @@ ${body}`;
     const taskRows = state.tasks
       .map(
         (task) =>
-          `| ${task.id} | ${task.title} | ${ROLE_LABELS[task.role]} | ${task.status} | ${task.attempts + 1} | ${task.review?.score ?? "—"} |`,
+          `| ${task.id} | ${task.title} | ${ROLE_LABELS[task.role]} | ${EFFORT_LABELS[task.effort ?? this.taskEffort(state, task)]} | ${task.status} | ${task.attempts + 1} | ${task.review?.score ?? "—"} |`,
       )
       .join("\n");
 
@@ -1508,6 +1553,7 @@ ${body}`;
 | Reinícios | ${state.retryCount ?? 0} |
 | Provider | ${state.provider} |
 | Modelo | ${state.model} |
+| Esforço | ${EFFORT_LABELS[state.effort ?? "auto"]} |
 | Concorrência | ${state.concurrency} |
 | Tarefas aprovadas | ${state.stats.doneTasks}/${state.stats.totalTasks} |
 | Revisões | ${state.stats.revisions} |
@@ -1515,8 +1561,8 @@ ${body}`;
 
 ## Tarefas
 
-| ID | Tarefa | Papel | Estado | Tentativas | Nota |
-| --- | --- | --- | --- | --- | --- |
+| ID | Tarefa | Papel | Esforço | Estado | Tentativas | Nota |
+| --- | --- | --- | --- | --- | --- | --- |
 ${taskRows}
 
 ## Artefatos

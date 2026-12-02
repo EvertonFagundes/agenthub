@@ -66,6 +66,13 @@ const TASK_STATUS = {
   failed: "falhou",
 };
 
+const EFFORT_LABELS = {
+  auto: "automático",
+  low: "baixo",
+  medium: "médio",
+  high: "alto",
+};
+
 const AGENT_STATUS = {
   idle: "standby",
   working: "trabalhando",
@@ -609,6 +616,10 @@ async function loadHealth() {
       }
       const concurrency = $("#concurrency");
       if (concurrency) concurrency.value = String(defaults.concurrency ?? 3);
+      const effort = $("#effort");
+      if (effort && ["auto", "low", "medium", "high"].includes(defaults.effort)) {
+        effort.value = defaults.effort;
+      }
       const model = $("#model");
       if (model) model.value = defaults.model ?? "";
     }
@@ -642,6 +653,7 @@ function upsertSummary(state) {
     status: state.status,
     provider: state.provider,
     model: state.model,
+    effort: state.effort,
     startedAt: state.startedAt,
     finishedAt: state.finishedAt,
     tasksDone: state.tasks?.filter((task) => task.status === "done").length ?? 0,
@@ -778,8 +790,15 @@ function renderMission(state) {
 
   $("#mission-provider").textContent = `${state.provider} · ${state.model}`;
 
+  const effort = state.effort ?? "auto";
+  const effortPill = $("#mission-effort");
+  if (effortPill) {
+    effortPill.className = `effort-pill effort-${effort}`;
+    effortPill.textContent = `esforço ${EFFORT_LABELS[effort] ?? effort}`;
+  }
+
   const providerPill = $("#run-provider");
-  providerPill.textContent = `${state.provider} · ${state.model} · ${state.concurrency}×`;
+  providerPill.textContent = `${state.provider} · ${state.model} · ${state.concurrency}× · esforço ${EFFORT_LABELS[effort] ?? effort}`;
   providerPill.classList.remove("hidden");
 
   renderMissionDocuments(state);
@@ -996,6 +1015,8 @@ function renderBoard(state) {
 
 function renderTaskCard(state, task) {
   const tone = agentColor(state, task.role);
+  const effort =
+    task.effort ?? (state.effort && state.effort !== "auto" ? state.effort : "medium");
   const attempt = task.attempts > 0 ? `<span class="task-attempt">R${task.attempts + 1}</span>` : "";
   const score = task.review
     ? `<span class="task-score">${task.review.score}/100</span>`
@@ -1009,6 +1030,7 @@ function renderTaskCard(state, task) {
     <button type="button" class="task-card ${task.status === "failed" ? "failed" : ""}" data-task-id="${escapeHtml(task.id)}" title="${escapeHtml(title)}">
       <span class="task-card-top">
         <span class="task-role" style="--tone: ${escapeHtml(tone)}">${escapeHtml(roleLabel(task.role))}</span>
+        <span class="task-effort effort-${escapeHtml(effort)}" title="Esforço ${escapeHtml(EFFORT_LABELS[effort] ?? effort)}">${escapeHtml(EFFORT_LABELS[effort] ?? effort)}</span>
         ${attempt}
       </span>
       <span class="task-title">${escapeHtml(task.title)}</span>
@@ -1201,12 +1223,16 @@ function openTask(task) {
 }
 
 function taskMarkdown(task) {
+  const effort =
+    task.effort ??
+    (app.run?.effort && app.run.effort !== "auto" ? app.run.effort : "medium");
   const lines = [
     `# ${task.title}`,
     "",
     task.description || "Sem descrição.",
     "",
     `**Papel:** ${roleLabel(task.role)}  `,
+    `**Esforço:** ${EFFORT_LABELS[effort] ?? effort}  `,
     `**Estado:** ${TASK_STATUS[task.status] ?? task.status}  `,
     `**Tentativas:** ${task.attempts + 1}/${task.maxAttempts}  `,
     `**Dependências:** ${task.dependsOn.length ? task.dependsOn.join(", ") : "nenhuma"}`,
@@ -1410,6 +1436,7 @@ function bindEvents() {
       context: $("#context").value.trim() || undefined,
       provider,
       concurrency: Number($("#concurrency").value) || 3,
+      effort: $("#effort").value || "auto",
     };
 
     if (provider === "openai") {

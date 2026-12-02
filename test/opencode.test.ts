@@ -9,6 +9,7 @@ import {
   buildOpenCodePrompt,
   OpenCodeProvider,
   parseAgentMap,
+  parseEffortModelMap,
   parseOpenCodeOutput,
 } from "../src/providers/opencode.js";
 
@@ -126,6 +127,19 @@ test("parseAgentMap valida papéis, agentes e JSON", () => {
   assert.throws(() => parseAgentMap("{}"), /nenhum papel/);
 });
 
+test("parseEffortModelMap valida esforço e formato do modelo", () => {
+  assert.deepEqual(parseEffortModelMap(undefined), {});
+  assert.deepEqual(
+    parseEffortModelMap('{"low":"opencode/modelo#low","high":"opencode/modelo#high"}'),
+    { low: "opencode/modelo#low", high: "opencode/modelo#high" },
+  );
+
+  assert.throws(() => parseEffortModelMap("{"), /JSON válido/);
+  assert.throws(() => parseEffortModelMap('{"turbo":"modelo"}'), /Esforço desconhecido/);
+  assert.throws(() => parseEffortModelMap('{"low":""}'), /string não vazia/);
+  assert.throws(() => parseEffortModelMap('{"low":"modelo com espaço"}'), /Modelo inválido/);
+});
+
 test("buildOpenCodeArgs monta os flags do CLI sem aceitar injeção", () => {
   const args = buildOpenCodeArgs({
     agent: "plan",
@@ -208,6 +222,47 @@ process.stdin.on("end", () => {
   assert.match(result.text, /agent=plan/);
   assert.match(result.text, /chars=[1-9]\d*/);
   assert.deepEqual(result.usage, { inputTokens: 11, outputTokens: 7 });
+});
+
+test("OpenCodeProvider usa o modelo da variante de esforço quando configurado", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "agenthub-opencode-effort-"));
+  t.after(async () => {
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  const launcher = await createFakeLauncher(
+    directory,
+    `const index = process.argv.indexOf("--model");
+const model = index >= 0 ? process.argv[index + 1] : "missing";
+console.log(JSON.stringify({ type: "text", part: { id: "p1", type: "text", text: "model=" + model } }));
+`,
+  );
+
+  const provider = new OpenCodeProvider({
+    bin: launcher,
+    agents: { research: "agenthub-nova" },
+    cwd: directory,
+    env: {},
+    timeoutMs: 15_000,
+    effortModels: {
+      low: "opencode/modelo#low",
+      high: "opencode/modelo#high",
+    },
+  });
+
+  const low = await provider.complete({
+    system: "s",
+    user: "u",
+    meta: { kind: "task", role: "research", effort: "low" },
+  });
+  assert.match(low.text, /model=opencode\/modelo#low/);
+
+  const high = await provider.complete({
+    system: "s",
+    user: "u",
+    meta: { kind: "task", role: "research", effort: "high" },
+  });
+  assert.match(high.text, /model=opencode\/modelo#high/);
 });
 
 test("OpenCodeProvider extrai a mensagem de erro quando o CLI sai com código 1", async (t) => {

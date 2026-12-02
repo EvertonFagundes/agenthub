@@ -9,8 +9,8 @@
       content="Um objetivo, um plano, vários especialistas. Central de trabalho local para equipes de agentes de IA."
     />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=20261202" />
-    <script src="/app.js?v=20261202" defer></script>
+    <link rel="stylesheet" href="/styles.css?v=20261202b" />
+    <script src="/app.js?v=20261202b" defer></script>
   </head>
   <body>
     <div class="background-grid" aria-hidden="true"></div>
@@ -125,6 +125,16 @@
               </label>
             </div>
 
+            <label class="field">
+              <span class="field-label">Esforço <em>quanto o agente deve se aprofundar</em></span>
+              <select id="effort" name="effort">
+                <option value="auto" selected>Automático — Atlas decide por tarefa</option>
+                <option value="low">Baixo — rápido e direto, para tarefas simples</option>
+                <option value="medium">Médio — equilibrado</option>
+                <option value="high">Alto — profundo, com mais evidências</option>
+              </select>
+            </label>
+
             <label class="field hidden" id="model-field">
               <span class="field-label">Modelo</span>
               <input id="model" name="model" type="text" placeholder="gpt-4.1-mini" />
@@ -221,6 +231,7 @@
                 <span id="mission-status" class="status-pill"></span>
                 <span id="mission-id" class="mono muted"></span>
                 <span id="mission-provider" class="muted"></span>
+                <span id="mission-effort" class="effort-pill"></span>
               </div>
               <h1 id="mission-goal"></h1>
               <p id="mission-context" class="mission-context muted"></p>

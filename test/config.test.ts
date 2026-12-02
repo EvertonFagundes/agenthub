@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   DEFAULT_CONCURRENCY,
+  DEFAULT_EFFORT,
   DEFAULT_MODEL,
   DEFAULT_PORT,
   loadConfig,
@@ -13,6 +14,7 @@ const KEYS = [
   "AGENTHUB_PROVIDER",
   "AGENTHUB_MODEL",
   "AGENTHUB_CONCURRENCY",
+  "AGENTHUB_EFFORT",
   "AGENTHUB_DATA_DIR",
 ] as const;
 
@@ -41,6 +43,7 @@ test("loadConfig usa padrões seguros quando nada está definido", () => {
     assert.equal(config.provider, "mock");
     assert.equal(config.model, DEFAULT_MODEL);
     assert.equal(config.concurrency, DEFAULT_CONCURRENCY);
+    assert.equal(config.effort, DEFAULT_EFFORT);
     assert.equal(config.openBrowser, true);
   });
 });
@@ -76,4 +79,17 @@ test("loadConfig limita concorrência entre 1 e 6 e aceita porta efêmera", () =
   assert.equal(loadConfig({ port: -1 }).port, DEFAULT_PORT);
   assert.equal(loadConfig({ concurrency: 0 }).concurrency, 1);
   assert.equal(loadConfig({ host: "", model: "", provider: "" }).host, "127.0.0.1");
+});
+
+test("loadConfig aceita esforço válido e ignora valor desconhecido", () => {
+  withCleanEnv(() => {
+    process.env.AGENTHUB_EFFORT = "LOW";
+    assert.equal(loadConfig().effort, "low");
+
+    process.env.AGENTHUB_EFFORT = "turbo";
+    assert.equal(loadConfig().effort, DEFAULT_EFFORT);
+
+    assert.equal(loadConfig({ effort: "high" }).effort, "high");
+    assert.equal(loadConfig({ effort: "auto" }).effort, "auto");
+  });
 });

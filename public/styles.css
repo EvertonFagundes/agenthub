@@ -1053,6 +1053,43 @@ a {
   background: rgba(251, 191, 36, 0.07);
 }
 
+.effort-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Cores compartilhadas entre o selo da missão e o selo de cada tarefa. */
+.effort-auto {
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.09);
+  border-color: rgba(139, 92, 246, 0.28);
+}
+
+.effort-low {
+  color: #86efac;
+  background: rgba(52, 211, 153, 0.08);
+  border-color: rgba(52, 211, 153, 0.28);
+}
+
+.effort-medium {
+  color: #fcd34d;
+  background: rgba(251, 191, 36, 0.07);
+  border-color: rgba(251, 191, 36, 0.26);
+}
+
+.effort-high {
+  color: #fca5a5;
+  background: rgba(248, 113, 113, 0.08);
+  border-color: rgba(248, 113, 113, 0.28);
+}
+
 /* ------------------------------------------------------------------ pipeline */
 
 .pipeline {
@@ -1429,6 +1466,16 @@ a {
   color: var(--warning);
   font-family: var(--mono);
   font-size: 0.56rem;
+}
+
+.task-effort {
+  padding: 1px 5px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 0.52rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .task-title {

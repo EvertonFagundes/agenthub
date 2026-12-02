@@ -30,6 +30,44 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   synthesizer: "Consolida tudo em um entregável final coeso.",
 };
 
+export const EFFORT_LEVELS = ["low", "medium", "high"] as const;
+
+export type EffortLevel = (typeof EFFORT_LEVELS)[number];
+
+/** Esforço da missão: fixo para todas as etapas ou automático por tarefa. */
+export type EffortSetting = "auto" | EffortLevel;
+
+export const EFFORT_LABELS: Record<EffortSetting, string> = {
+  auto: "Automático",
+  low: "Baixo",
+  medium: "Médio",
+  high: "Alto",
+};
+
+export const EFFORT_DESCRIPTIONS: Record<EffortSetting, string> = {
+  auto: "O planejador escolhe o esforço de cada tarefa conforme a complexidade.",
+  low: "Respostas diretas e rápidas, para tarefas simples.",
+  medium: "Equilíbrio entre profundidade e velocidade.",
+  high: "Máxima profundidade, com alternativas, evidências e detalhes.",
+};
+
+export function isEffortLevel(value: unknown): value is EffortLevel {
+  return typeof value === "string" && (EFFORT_LEVELS as readonly string[]).includes(value);
+}
+
+export function isEffortSetting(value: unknown): value is EffortSetting {
+  return value === "auto" || isEffortLevel(value);
+}
+
+export function normalizeEffortSetting(
+  value: unknown,
+  fallback: EffortSetting = "auto",
+): EffortSetting {
+  if (typeof value !== "string") return fallback;
+  const normalized = value.trim().toLowerCase();
+  return isEffortSetting(normalized) ? normalized : fallback;
+}
+
 export interface Briefing {
   goal: string;
   context?: string;
@@ -45,6 +83,8 @@ export interface TaskDefinition {
   role: WorkerRole;
   dependsOn: string[];
   acceptanceCriteria: string[];
+  /** Nível de esforço decidido pelo planejador ou herdado da missão. */
+  effort?: EffortLevel;
 }
 
 export type TaskStatus =
@@ -154,6 +194,8 @@ export interface RunState {
   provider: string;
   model: string;
   concurrency: number;
+  /** Missões antigas podem não ter esse campo; nesse caso vale "auto". */
+  effort?: EffortSetting;
   startedAt: string;
   finishedAt?: string;
   retryCount?: number;
@@ -178,6 +220,7 @@ export interface RunSummary {
   status: RunStatus;
   provider: string;
   model: string;
+  effort?: EffortSetting;
   startedAt: string;
   finishedAt?: string;
   tasksDone: number;
@@ -188,4 +231,5 @@ export interface RunOptions {
   provider: string;
   model: string;
   concurrency: number;
+  effort?: EffortSetting;
 }

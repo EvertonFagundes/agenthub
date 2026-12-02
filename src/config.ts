@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { normalizeEffortSetting, type EffortSetting } from "./types.js";
 
 export interface AppConfig {
   host: string;
@@ -7,6 +8,7 @@ export interface AppConfig {
   provider: string;
   model: string;
   concurrency: number;
+  effort: EffortSetting;
   openBrowser: boolean;
   autoRetry: AutoRetryConfig;
 }
@@ -25,6 +27,7 @@ export const DEFAULT_MODEL = "gpt-4.1-mini";
 export const DEFAULT_CONCURRENCY = 3;
 export const MIN_CONCURRENCY = 1;
 export const MAX_CONCURRENCY = 6;
+export const DEFAULT_EFFORT: EffortSetting = "auto";
 
 export const DEFAULT_AUTO_RETRY: AutoRetryConfig = {
   enabled: true,
@@ -110,6 +113,10 @@ export function loadConfig(
   const host = (overrides.host ?? process.env.AGENTHUB_HOST ?? "127.0.0.1").trim();
   const provider = (overrides.provider ?? process.env.AGENTHUB_PROVIDER ?? "mock").trim();
   const model = (overrides.model ?? process.env.AGENTHUB_MODEL ?? DEFAULT_MODEL).trim();
+  const effort = normalizeEffortSetting(
+    overrides.effort ?? process.env.AGENTHUB_EFFORT,
+    DEFAULT_EFFORT,
+  );
 
   return {
     host: host || "127.0.0.1",
@@ -118,6 +125,7 @@ export function loadConfig(
     provider: provider || "mock",
     model: model || DEFAULT_MODEL,
     concurrency,
+    effort,
     openBrowser: overrides.openBrowser ?? true,
     autoRetry: loadAutoRetry(overrides.autoRetry),
   };

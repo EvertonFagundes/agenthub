@@ -1,4 +1,4 @@
-import type { Role } from "../types.js";
+import type { EffortLevel, Role } from "../types.js";
 
 export interface StorySection {
   title: string;
@@ -14,6 +14,8 @@ export interface CompletionMeta {
   taskTitle?: string;
   attempt?: number;
   feedback?: string;
+  /** Nível de esforço efetivo desta chamada, usado por providers que suportam o controle. */
+  effort?: EffortLevel;
   sections?: StorySection[];
 }
 

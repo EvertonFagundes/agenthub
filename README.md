@@ -31,6 +31,7 @@ A AgentHub aplica a lógica de uma equipe de verdade:
 - **documentos por agente** — anexe briefings, checklists e padrões para o papel que precisa deles;
 - **controle de qualidade** — uma revisora criteriosa exige nota mínima de 85/100 e devolve qualquer entrega abaixo do padrão;
 - **retomada sem perder trabalho** — missões que falham podem ser reiniciadas preservando tarefas e artefatos já aprovados;
+- **esforço sob controle** — escolha rápido, equilibrado ou profundo; no modo automático, o planejador decide o esforço de cada tarefa;
 - **consolidação** — um editor transforma peças separadas em um entregável coeso;
 - **observabilidade** — plano, agentes, tarefas, eventos e artefatos ao vivo.
 
@@ -93,6 +94,19 @@ O scheduler libera uma tarefa quando **todas as dependências foram aprovadas** 
 - o retorno da revisão, quando está refazendo algo.
 
 Cada entrega é salva em `artifacts/<tarefa>.md` antes de ir para revisão.
+
+### Controle de esforço
+
+Nem toda tarefa precisa da mesma profundidade. O seletor **Esforço** do dashboard aceita quatro modos:
+
+| Modo | Comportamento |
+| --- | --- |
+| `auto` | Atlas define `low`, `medium` ou `high` para cada tarefa conforme a complexidade. É o padrão. |
+| `low` | Respostas diretas e rápidas, sem pesquisa adicional nem seções opcionais. Ideal para tarefas simples. |
+| `medium` | Equilíbrio entre profundidade e velocidade. |
+| `high` | Máxima profundidade, com alternativas, evidências, riscos e detalhes. |
+
+No modo automático, o plano mostra o esforço escolhido em cada cartão de tarefa. O nível efetivo também vai no `CompletionMeta` da chamada, o que permite ao provider aplicar o controle de forma nativa. Missões reiniciadas preservam o esforço já definido.
 
 ### 3. Revisar
 
@@ -259,9 +273,11 @@ O adaptador orienta o agente a não usar ferramentas por padrão, mas **quem gar
 | --- | --- | --- |
 | `OPENAI_API_KEY` | — | Chave do provider compatível |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Base da API compatível |
+| `AGENTHUB_OPENAI_REASONING_EFFORT` | `auto` | Envia `reasoning_effort` em modelos compatíveis: `auto`, `always` ou `never` |
 | `AGENTHUB_PROVIDER` | `mock` | `mock`, `openai` ou `opencode` |
 | `AGENTHUB_MODEL` | `gpt-4.1-mini` | Modelo usado pelos agentes |
 | `AGENTHUB_CONCURRENCY` | `3` | Tarefas simultâneas (1–6) |
+| `AGENTHUB_EFFORT` | `auto` | Esforço padrão: `auto`, `low`, `medium` ou `high` |
 | `AGENTHUB_PORT` | `4317` | Porta do dashboard |
 | `AGENTHUB_HOST` | `127.0.0.1` | Interface de escuta. Mantenha loopback para uso local |
 | `AGENTHUB_DATA_DIR` | `.agenthub` | Onde as missões são salvas |
@@ -270,6 +286,7 @@ O adaptador orienta o agente a não usar ferramentas por padrão, mas **quem gar
 | `AGENTHUB_OPENCODE_AGENTS` | — | JSON `papel → agente` (sobrepõe o atalho) |
 | `AGENTHUB_OPENCODE_BIN` | `opencode` | Executável do OpenCode |
 | `AGENTHUB_OPENCODE_MODEL` | — | Modelo opcional no formato `provider/modelo` |
+| `AGENTHUB_OPENCODE_EFFORT_MODELS` | — | JSON `esforço → modelo#variante` para controle real de esforço |
 | `AGENTHUB_OPENCODE_CWD` | diretório atual | Diretório de trabalho dos agentes |
 | `AGENTHUB_OPENCODE_TIMEOUT_MS` | `600000` | Timeout por chamada, em ms |
 | `AGENTHUB_OPENCODE_ALLOW_TOOLS` | `false` | Instrui o agente a poder usar ferramentas |
@@ -298,6 +315,7 @@ Opções:
 --opencode-bin <caminho>            # executável do OpenCode
 --opencode-tools                    # permite ferramentas nos agentes do OpenCode
 --concurrency <1-6>                 # tarefas simultâneas
+--effort auto|low|medium|high       # esforço dos agentes (padrão: auto)
 --context <texto>                   # contexto adicional do briefing
 --port <porta>                      # porta do dashboard
 --data-dir <caminho>                # diretório de dados
@@ -309,6 +327,7 @@ Exemplos:
 
 ```bash
 npm run demo -- --concurrency 5
+npm run mission -- "Checklist rápido de lançamento" --effort low
 npm run mission -- "Plano de go-to-market para um app de meditação" --provider openai
 npm run mission -- "Guia de rotina para freelancers" --provider opencode --opencode-agent plan
 npm run serve
@@ -364,8 +383,10 @@ Exemplo:
 ```bash
 curl -X POST http://127.0.0.1:4317/api/runs \
   -H "Content-Type: application/json" \
-  -d '{"goal":"Criar um plano de conteúdo para 30 dias","provider":"mock","concurrency":3}'
+  -d '{"goal":"Criar um plano de conteúdo para 30 dias","provider":"mock","concurrency":3,"effort":"low"}'
 ```
+
+`effort` é opcional e aceita `auto`, `low`, `medium` ou `high`. Sem o campo, vale o padrão do servidor (`AGENTHUB_EFFORT`).
 
 Documentos de apoio podem ser enviados no mesmo `POST`, um por papel:
 

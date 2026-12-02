@@ -872,3 +872,155 @@ test("reinício automático retoma a missão após falha de conexão", async (t)
   hub.dispose();
   await store.flush(run.id);
 });
+
+test("esforço fixo da missão chega ao plano, às tarefas, à revisão e à síntese", async (t) => {
+  const calls: Array<{ kind: string; effort?: string; taskId?: string }> = [];
+
+  const provider: Provider = {
+    kind: "effort",
+    model: "effort-model",
+    async complete(request: CompletionRequest): Promise<CompletionResult> {
+      const { meta } = request;
+      calls.push({ kind: meta.kind, effort: meta.effort, taskId: meta.taskId });
+
+      if (meta.kind === "plan") {
+        return {
+          text: JSON.stringify({
+            plan: [
+              {
+                id: "t1",
+                title: "Tarefa curta",
+                description: "Fazer algo simples.",
+                role: "writing",
+                dependsOn: [],
+                acceptanceCriteria: ["ok"],
+              },
+              {
+                id: "t2",
+                title: "Tarefa seguinte",
+                description: "Fazer outra coisa.",
+                role: "analysis",
+                dependsOn: ["t1"],
+                acceptanceCriteria: ["ok"],
+              },
+            ],
+          }),
+          usage,
+        };
+      }
+
+      if (meta.kind === "review") {
+        return {
+          text: JSON.stringify({ verdict: "approve", score: 90, feedback: "Aprovado." }),
+          usage,
+        };
+      }
+
+      if (meta.kind === "synthesize") {
+        return { text: "# Final\n\nConteúdo consolidado.", usage };
+      }
+
+      return {
+        text: `# ${meta.taskTitle}\n\nEntrega suficiente para a revisão.`,
+        usage,
+      };
+    },
+  };
+
+  const store = await makeStore(t);
+  const hub = new Hub(store, { providerFactory: () => provider });
+  await hub.init();
+
+  const run = await hub.startRun(
+    { goal: "Validar esforço fixo" },
+    { provider: "effort", model: "effort-model", concurrency: 1, effort: "low" },
+  );
+  const final = await hub.waitFor(run.id);
+
+  assert.equal(final.status, "completed");
+  assert.equal(final.effort, "low");
+  assert.ok(final.tasks.every((task) => task.effort === "low"));
+  assert.ok(final.events.some((event) => event.type === "run.effort"));
+
+  const taskCalls = calls.filter((call) => call.kind === "task");
+  assert.deepEqual(taskCalls.map((call) => call.effort), ["low", "low"]);
+  assert.equal(calls.find((call) => call.kind === "plan")?.effort, "low");
+  assert.ok(calls.filter((call) => call.kind === "review").every((call) => call.effort === "low"));
+  assert.equal(calls.find((call) => call.kind === "synthesize")?.effort, "low");
+});
+
+test("esforço automático respeita o nível escolhido pelo planejador por tarefa", async (t) => {
+  const calls: Array<{ kind: string; effort?: string; taskId?: string }> = [];
+
+  const provider: Provider = {
+    kind: "auto-effort",
+    model: "auto-effort-model",
+    async complete(request: CompletionRequest): Promise<CompletionResult> {
+      const { meta } = request;
+      calls.push({ kind: meta.kind, effort: meta.effort, taskId: meta.taskId });
+
+      if (meta.kind === "plan") {
+        return {
+          text: JSON.stringify({
+            plan: [
+              {
+                id: "t1",
+                title: "Tarefa simples",
+                description: "Um ajuste pontual.",
+                role: "writing",
+                effort: "low",
+                dependsOn: [],
+                acceptanceCriteria: ["ok"],
+              },
+              {
+                id: "t2",
+                title: "Tarefa complexa",
+                description: "Uma análise profunda.",
+                role: "research",
+                effort: "high",
+                dependsOn: [],
+                acceptanceCriteria: ["ok"],
+              },
+            ],
+          }),
+          usage,
+        };
+      }
+
+      if (meta.kind === "review") {
+        return {
+          text: JSON.stringify({ verdict: "approve", score: 91, feedback: "Aprovado." }),
+          usage,
+        };
+      }
+
+      if (meta.kind === "synthesize") {
+        return { text: "# Final\n\nConteúdo consolidado.", usage };
+      }
+
+      return {
+        text: `# ${meta.taskTitle}\n\nEntrega suficiente para a revisão.`,
+        usage,
+      };
+    },
+  };
+
+  const store = await makeStore(t);
+  const hub = new Hub(store, { providerFactory: () => provider });
+  await hub.init();
+
+  const run = await hub.startRun(
+    { goal: "Validar esforço automático" },
+    { provider: "auto-effort", model: "auto-effort-model", concurrency: 1, effort: "auto" },
+  );
+  const final = await hub.waitFor(run.id);
+
+  assert.equal(final.status, "completed");
+  assert.equal(final.tasks.find((task) => task.id === "t1")?.effort, "low");
+  assert.equal(final.tasks.find((task) => task.id === "t2")?.effort, "high");
+  assert.equal(calls.find((call) => call.kind === "plan")?.effort, "medium");
+  assert.equal(calls.find((call) => call.kind === "task" && call.taskId === "t1")?.effort, "low");
+  assert.equal(calls.find((call) => call.kind === "task" && call.taskId === "t2")?.effort, "high");
+  assert.ok(calls.filter((call) => call.kind === "review").every((call) => call.effort === "medium"));
+  assert.equal(calls.find((call) => call.kind === "synthesize")?.effort, "medium");
+});

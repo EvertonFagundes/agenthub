@@ -1,16 +1,28 @@
-import type { TaskDefinition, WorkerRole } from "./types.js";
-import { WORKER_ROLES } from "./types.js";
+import type {
+  EffortLevel,
+  EffortSetting,
+  TaskDefinition,
+  WorkerRole,
+} from "./types.js";
+import { isEffortLevel, WORKER_ROLES } from "./types.js";
 import { truncate } from "./utils.js";
 
 export const MAX_TASKS = 8;
+
+/** Esforço de segurança quando o planejador não informa nada no modo automático. */
+export function fallbackEffortForRole(role: WorkerRole): EffortLevel {
+  if (role === "research" || role === "analysis" || role === "build") return "high";
+  return "medium";
+}
 
 /**
  * Plano de contingência usado pelo modo simulação e quando o planejador real
  * devolve um plano inválido. A estrutura funciona para a maioria dos briefings
  * de produto, conteúdo ou operação.
  */
-export function defaultPlan(goal: string): TaskDefinition[] {
+export function defaultPlan(goal: string, effort: EffortSetting = "auto"): TaskDefinition[] {
   const shortGoal = truncate(goal, 140);
+  const pick = (level: EffortLevel): EffortLevel => (effort === "auto" ? level : effort);
 
   return [
     {
@@ -21,6 +33,7 @@ export function defaultPlan(goal: string): TaskDefinition[] {
         "restrições e suposições que precisam ser validadas. Produza um diagnóstico objetivo " +
         "com os insights que devem orientar as próximas tarefas.",
       role: "research",
+      effort: pick("high"),
       dependsOn: [],
       acceptanceCriteria: [
         "Resume público, contexto e concorrência de forma específica",
@@ -36,6 +49,7 @@ export function defaultPlan(goal: string): TaskDefinition[] {
         "pilares estratégicos, diferenciais e critérios de sucesso. Tome decisões claras em vez " +
         "de listar alternativas sem escolha.",
       role: "analysis",
+      effort: pick("high"),
       dependsOn: ["t1"],
       acceptanceCriteria: [
         "Apresenta uma tese central em uma frase",
@@ -51,6 +65,7 @@ export function defaultPlan(goal: string): TaskDefinition[] {
         "jornada do público e critérios de qualidade percebida. Considere o primeiro contato, " +
         "o momento de valor e a continuidade.",
       role: "design",
+      effort: pick("medium"),
       dependsOn: ["t1"],
       acceptanceCriteria: [
         "Descreve a jornada principal em etapas claras",
@@ -66,6 +81,7 @@ export function defaultPlan(goal: string): TaskDefinition[] {
         "textos prontos para os pontos de contato prioritários e respostas às principais objeções. " +
         "Escreva em português claro, específico e sem clichês.",
       role: "writing",
+      effort: pick("medium"),
       dependsOn: ["t2"],
       acceptanceCriteria: [
         "Tem mensagem central e 3 pilares de mensagem",
@@ -81,6 +97,7 @@ export function defaultPlan(goal: string): TaskDefinition[] {
         "fases, entregáveis, dependências, responsáveis por papel, sequência e plano de contingência. " +
         "Use uma tabela objetiva e um checklist de prontidão.",
       role: "build",
+      effort: pick("high"),
       dependsOn: ["t2", "t3"],
       acceptanceCriteria: [
         "Organiza o trabalho em fases com entregáveis claros",
@@ -96,6 +113,7 @@ export function defaultPlan(goal: string): TaskDefinition[] {
         "mitigações e um checklist de go-live. As metas devem ser mensuráveis e ligadas à " +
         "estratégia definida nas tarefas anteriores.",
       role: "analysis",
+      effort: pick("high"),
       dependsOn: ["t4", "t5"],
       acceptanceCriteria: [
         "Define métricas com meta, frequência e responsável",
@@ -156,8 +174,15 @@ function hasCycle(tasks: TaskDefinition[]): boolean {
 /**
  * Valida e normaliza o plano devolvido pelo planejador.
  * Retorna null quando o plano é inutilizável (vazio, com ciclo ou sem tarefas).
+ *
+ * Com `effort` fixo, todas as tarefas herdam esse nível. No modo `auto`, o
+ * planejador pode definir o esforço por tarefa; quando não define, usamos um
+ * padrão conservador baseado no papel.
  */
-export function normalizePlan(raw: unknown): TaskDefinition[] | null {
+export function normalizePlan(
+  raw: unknown,
+  effort: EffortSetting = "auto",
+): TaskDefinition[] | null {
   if (!raw || typeof raw !== "object") return null;
 
   const record = raw as Record<string, unknown>;
@@ -194,13 +219,22 @@ export function normalizePlan(raw: unknown): TaskDefinition[] | null {
           .filter((criterion): criterion is string => Boolean(criterion))
       : [];
 
+    const role = normalizeRole(task.role);
+    const taskEffort: EffortLevel =
+      effort !== "auto"
+        ? effort
+        : isEffortLevel(task.effort)
+          ? task.effort
+          : fallbackEffortForRole(role);
+
     tasks.push({
       id,
       title,
       description:
         asString(task.description, 1200) ??
         `Executar a tarefa "${title}" com profundidade e critérios objetivos.`,
-      role: normalizeRole(task.role),
+      role,
+      effort: taskEffort,
       dependsOn: Array.isArray(task.dependsOn)
         ? [
             ...new Set(

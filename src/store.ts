@@ -75,6 +75,7 @@ export class RunStore {
         status: state.status,
         provider: state.provider,
         model: state.model,
+        effort: state.effort,
         startedAt: state.startedAt,
         finishedAt: state.finishedAt,
         tasksDone: state.tasks.filter((task) => task.status === "done").length,

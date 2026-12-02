@@ -6,7 +6,8 @@ import { Hub } from "./engine.js";
 import { isSupportedProvider } from "./providers/index.js";
 import { createAgentHubServer, type AgentHubServer } from "./server.js";
 import { RunStore } from "./store.js";
-import type { Briefing, RunEvent, RunState } from "./types.js";
+import type { Briefing, EffortSetting, RunEvent, RunState } from "./types.js";
+import { EFFORT_LABELS, isEffortSetting } from "./types.js";
 import { VERSION } from "./version.js";
 
 interface ParsedArgs {
@@ -82,6 +83,15 @@ function flagBool(flags: Map<string, string | boolean>, key: string): boolean {
   return flags.get(key) === true || flags.get(key) === "true";
 }
 
+function flagEffort(flags: Map<string, string | boolean>): EffortSetting | undefined {
+  const value = flagString(flags, "effort");
+  if (!value) return undefined;
+  if (!isEffortSetting(value)) {
+    throw new Error('Esforço inválido em --effort. Use "auto", "low", "medium" ou "high".');
+  }
+  return value;
+}
+
 function applyOpenCodeFlags(flags: Map<string, string | boolean>): void {
   const agent = flagString(flags, "opencode-agent");
   if (agent) process.env.AGENTHUB_OPENCODE_AGENT = agent;
@@ -121,6 +131,8 @@ function configFromFlags(flags: Map<string, string | boolean>): AppConfig {
   if (model) overrides.model = model;
   const concurrency = flagNumber(flags, "concurrency");
   if (concurrency !== undefined) overrides.concurrency = concurrency;
+  const effort = flagEffort(flags);
+  if (effort) overrides.effort = effort;
   const dataDir = flagString(flags, "data-dir");
   if (dataDir) overrides.dataDir = dataDir;
 
@@ -253,6 +265,7 @@ async function runMission(
       provider: config.provider,
       model: config.model,
       concurrency: config.concurrency,
+      effort: config.effort,
     });
   } catch (error) {
     await app.close();
@@ -264,7 +277,7 @@ async function runMission(
   console.log("");
   console.log(`${paint.bold("Objetivo:")} ${briefing.goal}`);
   console.log(
-    `${paint.dim("Provider:")} ${config.provider} ${paint.dim("· modelo:")} ${run.model} ${paint.dim("· concorrência:")} ${run.concurrency}`,
+    `${paint.dim("Provider:")} ${config.provider} ${paint.dim("· modelo:")} ${run.model} ${paint.dim("· concorrência:")} ${run.concurrency} ${paint.dim("· esforço:")} ${EFFORT_LABELS[run.effort ?? config.effort]}`,
   );
   console.log(`${paint.dim("Acompanhe ao vivo:")} ${baseUrl}/r/${run.id}`);
   console.log("");
@@ -287,6 +300,7 @@ async function serveOnly(config: AppConfig): Promise<void> {
   console.log(`  Dashboard: ${paint.cyan(app.url)}`);
   console.log(`  Dados:     ${paint.dim(config.dataDir)}`);
   console.log(`  Provider:  ${config.provider} ${paint.dim(`(${config.model})`)}`);
+  console.log(`  Esforço:   ${EFFORT_LABELS[config.effort]}`);
   console.log(paint.dim("\n  Ctrl+C para encerrar.\n"));
   if (config.openBrowser) openBrowser(app.url);
   keepAlive(app, 0);
@@ -331,6 +345,7 @@ function help(): void {
   console.log("  --opencode-bin <caminho>     Executável do OpenCode (padrão: opencode)");
   console.log("  --opencode-tools             Permite ferramentas nos agentes do OpenCode");
   console.log("  --concurrency <1-6>          Tarefas simultâneas (padrão: 3)");
+  console.log('  --effort <nível>             auto, low, medium ou high (padrão: auto)');
   console.log("  --no-auto-retry              Não reiniciar missões falhas automaticamente");
   console.log("  --auto-retry-max <n>         Reinícios automáticos por missão (padrão: 5)");
   console.log("  --auto-retry-delay <ms>      Espera inicial entre tentativas (padrão: 15000)");
@@ -344,6 +359,7 @@ function help(): void {
   console.log("  npm run demo");
   console.log('  npm run mission -- "Criar o plano de lançamento de um SaaS de agenda"');
   console.log('  npm run mission -- "Plano de conteúdo para 30 dias" --provider openai');
+  console.log('  npm run mission -- "Checklist rápido de lançamento" --effort low');
   console.log('  npm run mission -- "Plano de conteúdo para 30 dias" --provider opencode --opencode-agent plan');
   console.log("");
 }

@@ -11,6 +11,16 @@ export interface OpenAIProviderOptions {
   baseUrl?: string;
   model: string;
   timeoutMs?: number;
+  /**
+   * Envia `reasoning_effort` para modelos de raciocínio.
+   * "auto" detecta pelo nome do modelo; "always" força em qualquer modelo.
+   */
+  reasoningEffort?: "auto" | "always" | "never";
+}
+
+/** Modelos que aceitam o parâmetro reasoning_effort na API compatível. */
+export function supportsReasoningEffort(model: string): boolean {
+  return /^(o[1-9](?:-|$)|gpt-5(?:[.-]|$)|gpt-6(?:[.-]|$))/i.test(model.trim());
 }
 
 interface ChatCompletionResponse {
@@ -47,11 +57,17 @@ export class OpenAIProvider implements Provider {
   private readonly apiKey: string;
   private readonly endpoint: string;
   private readonly timeoutMs: number;
+  private readonly reasoningEffort: "auto" | "always" | "never";
 
   constructor(options: OpenAIProviderOptions) {
     this.apiKey = options.apiKey;
     this.model = options.model;
     this.timeoutMs = options.timeoutMs ?? 180_000;
+
+    const configured = (process.env.AGENTHUB_OPENAI_REASONING_EFFORT ?? "").trim().toLowerCase();
+    this.reasoningEffort =
+      options.reasoningEffort ??
+      (configured === "always" || configured === "never" ? configured : "auto");
 
     const baseUrl = (options.baseUrl ?? "https://api.openai.com/v1").replace(/\/+$/, "");
     this.endpoint = baseUrl.endsWith("/chat/completions")
@@ -62,6 +78,24 @@ export class OpenAIProvider implements Provider {
   async complete(request: CompletionRequest): Promise<CompletionResult> {
     const temperature =
       request.meta.kind === "plan" || request.meta.kind === "review" ? 0.3 : 0.65;
+
+    const isReasoningModel = supportsReasoningEffort(this.model);
+    const effort =
+      request.meta.effort &&
+      (this.reasoningEffort === "always" ||
+        (this.reasoningEffort === "auto" && isReasoningModel))
+        ? request.meta.effort
+        : undefined;
+
+    const body: Record<string, unknown> = {
+      model: this.model,
+      messages: [
+        { role: "system", content: request.system },
+        { role: "user", content: request.user },
+      ],
+    };
+    if (effort) body.reasoning_effort = effort;
+    else if (!isReasoningModel) body.temperature = temperature;
 
     const timeout = AbortSignal.timeout(this.timeoutMs);
     const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
@@ -74,14 +108,7 @@ export class OpenAIProvider implements Provider {
           "Content-Type": "application/json",
           Authorization: `Bearer ${this.apiKey}`,
         },
-        body: JSON.stringify({
-          model: this.model,
-          temperature,
-          messages: [
-            { role: "system", content: request.system },
-            { role: "user", content: request.user },
-          ],
-        }),
+        body: JSON.stringify(body),
         signal,
       });
     } catch (error) {
