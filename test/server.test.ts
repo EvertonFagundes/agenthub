@@ -201,7 +201,7 @@ test("missão de demonstração conclui e expõe artefatos para download", async
   assert.equal(retry.status, 409);
 });
 
-test("API aceita documentos por agente e valida conteúdo", async (t) => {
+test("API aceita documentos por agente e compartilhados", async (t) => {
   const app = await startServer(t);
 
   const response = await fetch(`${app.url}/api/runs`, {
@@ -215,6 +215,7 @@ test("API aceita documentos por agente e valida conteúdo", async (t) => {
           filename: "briefing.md",
           content: "# Contexto\n\nFoque em dados primários.",
         },
+        { role: "all", filename: "guia.md", content: "Padrão válido para todo o time." },
         { role: "writing", filename: "../tom.txt", content: "Tom direto." },
       ],
     }),
@@ -227,9 +228,11 @@ test("API aceita documentos por agente e valida conteúdo", async (t) => {
       documents: AgentDocument[];
     };
   };
-  assert.equal(run.documents.length, 2);
+  assert.equal(run.documents.length, 3);
   assert.equal(run.documents[0]?.filename, "briefing.md");
-  assert.equal(run.documents[1]?.filename, "tom.txt");
+  assert.equal(run.documents[1]?.role, "all");
+  assert.equal(run.documents[1]?.filename, "guia.md");
+  assert.equal(run.documents[2]?.filename, "tom.txt");
   assert.equal("content" in (run.documents[0] ?? {}), false);
 
   const document = run.documents[0];

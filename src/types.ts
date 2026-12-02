@@ -8,6 +8,12 @@ export type WorkerRole = (typeof WORKER_ROLES)[number];
 
 export type Role = "planner" | WorkerRole | "reviewer" | "synthesizer";
 
+/**
+ * Público de um documento de apoio: um papel específico ou "all" para
+ * compartilhar o conteúdo com todos os agentes da missão.
+ */
+export type DocumentAudience = Role | "all";
+
 export const ROLE_LABELS: Record<Role, string> = {
   planner: "Planejamento",
   research: "Pesquisa",
@@ -174,7 +180,7 @@ export interface RunStats {
 
 export interface AgentDocument {
   id: string;
-  role: Role;
+  role: DocumentAudience;
   filename: string;
   title: string;
   bytes: number;
@@ -182,7 +188,7 @@ export interface AgentDocument {
 }
 
 export interface AgentDocumentInput {
-  role: Role;
+  role: DocumentAudience;
   filename?: string;
   content: string;
 }

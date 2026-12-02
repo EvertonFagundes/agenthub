@@ -637,6 +637,12 @@ a {
   border-radius: 7px;
 }
 
+.doc-badge-all {
+  color: #ecfccb;
+  font-size: 0.5rem;
+  letter-spacing: -0.02em;
+}
+
 .doc-copy {
   min-width: 0;
 }
@@ -950,6 +956,15 @@ a {
 .doc-chip-role {
   color: var(--text-soft);
   font-weight: 650;
+}
+
+.doc-chip-all {
+  border-color: rgba(163, 230, 53, 0.28);
+  background: rgba(163, 230, 53, 0.06);
+}
+
+.doc-chip-all .doc-chip-role {
+  color: #d9f99d;
 }
 
 .mission-actions {

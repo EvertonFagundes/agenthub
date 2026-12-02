@@ -13,6 +13,7 @@ const ROLE_LABELS = {
   design: "Design & UX",
   reviewer: "Revisão",
   synthesizer: "Síntese",
+  all: "Compartilhado",
 };
 
 const ROLE_COLORS = {
@@ -24,6 +25,7 @@ const ROLE_COLORS = {
   design: "#fb923c",
   reviewer: "#f87171",
   synthesizer: "#60a5fa",
+  all: "#a3e635",
 };
 
 const AGENT_NAMES = {
@@ -35,6 +37,7 @@ const AGENT_NAMES = {
   design: "Iris",
   reviewer: "Vega",
   synthesizer: "Orion",
+  all: "Todo o time",
 };
 
 const DOC_LIMITS = {
@@ -155,7 +158,7 @@ function formatElapsed(startedAt, finishedAt) {
 }
 
 const DEFAULT_DOC_HINT =
-  "Arquivos de texto até 60 KB cada, 12 por missão. O conteúdo vai apenas para o agente escolhido.";
+  "Arquivos de texto até 60 KB cada, 12 por missão. Escolha um agente específico ou compartilhe com todos.";
 
 function setDocHint(message, isError = false) {
   const hint = $("#doc-hint");
@@ -175,14 +178,16 @@ function renderDocumentList() {
 
   list.innerHTML = app.documents
     .map((doc) => {
+      const shared = doc.role === "all";
       const tone = safeColor(ROLE_COLORS[doc.role]);
       const agent = AGENT_NAMES[doc.role] ?? roleLabel(doc.role);
+      const audience = shared ? "lido por todos os agentes" : roleLabel(doc.role);
       return `
         <div class="doc-item">
-          <span class="doc-badge" style="--tone: ${tone}" aria-hidden="true">${escapeHtml(initials(agent))}</span>
+          <span class="doc-badge ${shared ? "doc-badge-all" : ""}" style="--tone: ${tone}" aria-hidden="true">${shared ? "ALL" : escapeHtml(initials(agent))}</span>
           <span class="doc-copy">
             <span class="doc-name" title="${escapeHtml(doc.filename)}">${escapeHtml(doc.filename)}</span>
-            <span class="doc-meta">${escapeHtml(agent)} · ${escapeHtml(roleLabel(doc.role))} · ${escapeHtml(formatBytes(doc.bytes))}</span>
+            <span class="doc-meta">${escapeHtml(agent)} · ${escapeHtml(audience)} · ${escapeHtml(formatBytes(doc.bytes))}</span>
           </span>
           <button type="button" class="doc-remove" data-doc-remove="${escapeHtml(doc.id)}" aria-label="Remover ${escapeHtml(doc.filename)}">×</button>
         </div>
@@ -262,7 +267,9 @@ async function addDocuments(fileList, role) {
   renderDocumentList();
   if (added > 0 && !hadError) {
     setDocHint(
-      `${app.documents.length} documento(s) de apoio anexado(s). O conteúdo será enviado ao agente selecionado.`,
+      role === "all"
+        ? `${app.documents.length} documento(s) de apoio anexado(s). O conteúdo será compartilhado com todos os agentes.`
+        : `${app.documents.length} documento(s) de apoio anexado(s). O conteúdo será enviado ao agente selecionado.`,
     );
   }
 }
@@ -281,8 +288,9 @@ function renderMissionDocuments(state) {
   box.classList.toggle("hidden", documents.length === 0);
   box.innerHTML = documents
     .map((doc) => {
+      const shared = doc.role === "all";
       const agent = AGENT_NAMES[doc.role] ?? roleLabel(doc.role);
-      return `<span class="doc-chip" title="${escapeHtml(doc.filename)} · ${escapeHtml(formatBytes(doc.bytes))}"><span class="doc-chip-role">${escapeHtml(agent)}</span>${escapeHtml(doc.filename)}</span>`;
+      return `<span class="doc-chip ${shared ? "doc-chip-all" : ""}" title="${escapeHtml(doc.filename)} · ${escapeHtml(formatBytes(doc.bytes))}${shared ? " · lido por todos os agentes" : ""}"><span class="doc-chip-role">${escapeHtml(agent)}</span>${escapeHtml(doc.filename)}</span>`;
     })
     .join("");
 }

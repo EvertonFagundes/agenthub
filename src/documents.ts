@@ -1,4 +1,4 @@
-import { ROLE_LABELS, type Role } from "./types.js";
+import { ROLE_LABELS, type DocumentAudience, type Role } from "./types.js";
 
 /** Limites de documentos de apoio por missão. */
 export const DOCUMENT_LIMITS = {
@@ -10,7 +10,7 @@ export const DOCUMENT_LIMITS = {
 } as const;
 
 export interface NormalizedDocumentInput {
-  role: Role;
+  role: DocumentAudience;
   filename: string;
   title: string;
   content: string;
@@ -26,6 +26,11 @@ export class DocumentError extends Error {
 
 export function isRole(value: unknown): value is Role {
   return typeof value === "string" && Object.hasOwn(ROLE_LABELS, value);
+}
+
+/** Aceita um papel específico ou "all" para compartilhar com todo o time. */
+export function isDocumentAudience(value: unknown): value is DocumentAudience {
+  return value === "all" || isRole(value);
 }
 
 function cleanFilename(value: unknown): string {
@@ -69,9 +74,9 @@ export function normalizeDocumentInputs(value: unknown): NormalizedDocumentInput
     }
 
     const input = item as Record<string, unknown>;
-    if (!isRole(input.role)) {
+    if (!isDocumentAudience(input.role)) {
       throw new DocumentError(
-        `O documento ${index + 1} tem um papel inválido. Use planner, research, analysis, writing, build, design, reviewer ou synthesizer.`,
+        `O documento ${index + 1} tem um destino inválido. Use all para todos os agentes ou um papel: planner, research, analysis, writing, build, design, reviewer ou synthesizer.`,
       );
     }
     if (typeof input.content !== "string" || !input.content.trim()) {

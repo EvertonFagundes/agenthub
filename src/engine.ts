@@ -355,11 +355,17 @@ export class Hub {
       "info",
     );
     if (documents.length > 0) {
-      const roles = [...new Set(documents.map((document) => document.role))].length;
+      const shared = documents.filter((document) => document.role === "all").length;
+      const roles = new Set(
+        documents.filter((document) => document.role !== "all").map((document) => document.role),
+      ).size;
+      const destinations: string[] = [];
+      if (roles > 0) destinations.push(`${roles} agente(s)`);
+      if (shared > 0) destinations.push(`${shared} compartilhado(s) com todos`);
       this.emit(
         state,
         "run.documents",
-        `${documents.length} documento(s) de apoio anexado(s) para ${roles} agente(s).`,
+        `${documents.length} documento(s) de apoio anexado(s): ${destinations.join(" e ")}.`,
         "info",
       );
     }
@@ -1281,7 +1287,9 @@ export class Hub {
   }
 
   private async documentsFor(state: RunState, role: Role): Promise<SupportDocument[]> {
-    const documents = (state.documents ?? []).filter((document) => document.role === role);
+    const documents = (state.documents ?? []).filter(
+      (document) => document.role === role || document.role === "all",
+    );
     const result: SupportDocument[] = [];
 
     for (const document of documents) {

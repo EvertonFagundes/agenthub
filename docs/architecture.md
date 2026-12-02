@@ -36,8 +36,8 @@ O fluxo principal é:
 | Servidor HTTP | `src/server.ts` | API REST, stream SSE, arquivos estáticos, cabeçalhos de segurança e download de artefatos. |
 | Orquestrador | `src/engine.ts` | Máquina de estados da missão, scheduler do DAG, revisão, cancelamento, eventos e síntese. |
 | Planejamento | `src/plan.ts` | Plano de contingência e validação/normalização do DAG devolvido pelo planejador. |
-| Prompts | `src/prompts.ts` | Contratos de prompt para planejar, executar, revisar e sintetizar, incluindo documentos por agente. |
-| Documentos | `src/documents.ts` | Validação, normalização e limites dos documentos de apoio. |
+| Prompts | `src/prompts.ts` | Contratos de prompt para planejar, executar, revisar e sintetizar, incluindo documentos de apoio por papel ou compartilhados. |
+| Documentos | `src/documents.ts` | Validação, normalização e limites dos documentos de apoio, com destinos por papel ou `all`. |
 | Elenco | `src/agents.ts` | Personas, papéis, cores e status dos oito agentes. |
 | Providers | `src/providers/` | Adaptadores para simulação, APIs compatíveis com OpenAI e agentes do OpenCode. |
 | Persistência | `src/store.ts` | `state.json` e artefatos Markdown em disco, com escrita serializada e atômica. |
@@ -50,7 +50,7 @@ O fluxo principal é:
 
 O briefing é normalizado e validado: objetivo obrigatório (3 a 4.000 caracteres), contexto opcional, restrições, entregáveis e critérios de sucesso. A missão nasce no estado `planning` e recebe um `runId`.
 
-Opcionalmente, o pedido pode incluir **documentos de apoio por papel**. Cada documento é validado, salvo em `inputs/<papel>/<documentId>.md` e registrado no `state.json` apenas com metadados. O conteúdo é lido do disco na hora de montar cada prompt, então reiniciar a missão não perde os documentos.
+Opcionalmente, o pedido pode incluir **documentos de apoio por papel ou compartilhados**. Cada documento é validado, salvo em `inputs/<destino>/<documentId>.md` e registrado no `state.json` apenas com metadados. O destino `all` fica em `inputs/all/` e é injetado no planejamento, em todas as tarefas, na revisão e na síntese; os demais destinos continuam restritos ao papel escolhido. O conteúdo é lido do disco na hora de montar cada prompt, então reiniciar a missão não perde os documentos.
 
 ### 2. Planejamento
 
@@ -102,7 +102,7 @@ O especialista recebe:
 
 - o briefing compartilhado;
 - sua tarefa, papel e critérios de aceite;
-- os documentos de apoio anexados para o seu papel;
+- os documentos de apoio anexados para o seu papel e os compartilhados com todo o time;
 - os artefatos das tarefas anteriores (limitados para caber no contexto);
 - o feedback da revisão anterior, quando está refazendo.
 

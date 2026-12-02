@@ -28,7 +28,7 @@ A AgentHub aplica a lógica de uma equipe de verdade:
 - **um propósito compartilhado** — todo mundo recebe o mesmo briefing;
 - **um plano explícito** — tarefas com papéis, dependências e critérios de aceite;
 - **trabalho em paralelo** — especialistas independentes avançam ao mesmo tempo;
-- **documentos por agente** — anexe briefings, checklists e padrões para o papel que precisa deles;
+- **documentos de apoio** — anexe briefings, checklists e padrões para um papel específico ou compartilhe com todo o time;
 - **controle de qualidade** — uma revisora criteriosa exige nota mínima de 85/100 e devolve qualquer entrega abaixo do padrão;
 - **retomada sem perder trabalho** — missões que falham podem ser reiniciadas preservando tarefas e artefatos já aprovados;
 - **esforço sob controle** — escolha rápido, equilibrado ou profundo; no modo automático, o planejador decide o esforço de cada tarefa;
@@ -144,14 +144,15 @@ O dashboard fala com o servidor por **Server-Sent Events**. A cada transição d
 - linha do tempo de eventos;
 - artefatos navegáveis e baixáveis em Markdown.
 
-## Documentos por agente
+## Documentos de apoio
 
-Além do briefing, você pode anexar arquivos de texto para um agente específico. É útil para passar um padrão editorial à Lumen, um checklist à Vega, um briefing de pesquisa à Nova ou o formato esperado à Orion.
+Além do briefing, você pode anexar arquivos de texto para um agente específico ou compartilhar o mesmo conteúdo com todos os agentes. É útil para passar um padrão editorial à Lumen, um checklist à Vega, um briefing de pesquisa à Nova — ou um guia de tom e formato que todo o time precisa seguir.
 
-No dashboard, escolha o agente em **Documentos por agente** e clique em **Anexar**. O arquivo é lido no navegador e enviado junto com a missão; o conteúdo entra apenas nos prompts daquele papel:
+No dashboard, escolha o destino em **Documentos de apoio** e clique em **Anexar**. A opção padrão é **Todo o time · compartilhado**; troque pelo agente desejado para restringir o documento a um papel. O arquivo é lido no navegador e enviado junto com a missão:
 
-| Papel | Quando o documento é usado |
+| Destino | Quando o documento é usado |
 | --- | --- |
+| Todo o time (compartilhado) | no planejamento, em todas as tarefas, na revisão e na síntese |
 | Planejamento (Atlas) | ao dividir o briefing em tarefas |
 | Pesquisa, Análise, Conteúdo, Execução, Design | na tarefa daquele papel |
 | Revisão (Vega) | como critério adicional ao avaliar entregas |
@@ -159,7 +160,7 @@ No dashboard, escolha o agente em **Documentos por agente** e clique em **Anexar
 
 Formatos aceitos: `.md`, `.markdown`, `.txt`, `.csv`, `.json`, `.yml`, `.yaml` e `.xml`. Limites: 60.000 caracteres por documento, 12 documentos e 240.000 caracteres no total. PDFs e DOCX ainda não são interpretados; converta para texto antes de anexar.
 
-Os arquivos ficam em `.agenthub/runs/<id>/inputs/<papel>/` e apenas os metadados ficam no `state.json`. Documentos são preservados quando uma missão é reiniciada.
+Os arquivos ficam em `.agenthub/runs/<id>/inputs/<destino>/`, sendo `all` o diretório dos compartilhados. Apenas os metadados ficam no `state.json`. Documentos são preservados quando uma missão é reiniciada.
 
 ## Agentes reais
 
@@ -388,13 +389,18 @@ curl -X POST http://127.0.0.1:4317/api/runs \
 
 `effort` é opcional e aceita `auto`, `low`, `medium` ou `high`. Sem o campo, vale o padrão do servidor (`AGENTHUB_EFFORT`).
 
-Documentos de apoio podem ser enviados no mesmo `POST`, um por papel:
+Documentos de apoio podem ser enviados no mesmo `POST`, um por destino:
 
 ```json
 {
   "goal": "Criar o plano de lançamento do Saldo",
   "provider": "mock",
   "documents": [
+    {
+      "role": "all",
+      "filename": "guia-do-time.md",
+      "content": "# Guia\n\nTom direto, frases curtas e toda métrica com responsável."
+    },
     {
       "role": "writing",
       "filename": "tom-de-voz.md",
@@ -409,7 +415,7 @@ Documentos de apoio podem ser enviados no mesmo `POST`, um por papel:
 }
 ```
 
-O campo `documents` é opcional. Os papéis aceitos são `planner`, `research`, `analysis`, `writing`, `build`, `design`, `reviewer` e `synthesizer`.
+O campo `documents` é opcional. Use `"role": "all"` para compartilhar com todos os agentes; os papéis específicos aceitos são `planner`, `research`, `analysis`, `writing`, `build`, `design`, `reviewer` e `synthesizer`.
 
 ## Arquitetura
 
@@ -427,7 +433,7 @@ src/
 │   ├── opencode.ts # adaptador CLI para agentes do OpenCode
 │   └── index.ts    # factory e detecção de configuração
 ├── store.ts        # state.json, artefatos e documentos de apoio em disco
-├── documents.ts    # validação e limites dos documentos por agente
+├── documents.ts    # validação e limites dos documentos de apoio
 ├── config.ts       # variáveis de ambiente e defaults
 ├── version.ts      # versão lida do package.json
 ├── demo.ts         # briefing da demonstração
@@ -443,7 +449,7 @@ public/
 test/
 ├── utils.test.ts   # parser de JSON e utilidades
 ├── config.test.ts  # defaults, portas e concorrência
-├── documents.test.ts # validação e limites dos documentos por agente
+├── documents.test.ts # validação e limites dos documentos de apoio
 ├── plan.test.ts    # validação de DAG e ciclos
 ├── openai.test.ts  # provider compatível com OpenAI
 ├── opencode.test.ts # parser NDJSON, mapeamento e spawn do CLI
@@ -482,7 +488,7 @@ npm run serve
 - extração de JSON com cercas, texto ao redor e chaves em strings;
 - validação de plano, papéis, dependências, ciclos e limite de tarefas;
 - configuração por ambiente: portas inválidas, concorrência fora da faixa e defaults;
-- documentos por agente: validação, limites, injeção no prompt do papel correto e persistência em disco;
+- documentos de apoio: validação, limites, destinos por papel ou compartilhados, injeção no prompt e persistência em disco;
 - missão completa com revisão e correção;
 - execução paralela respeitando o limite de concorrência;
 - cancelamento com preservação do estado;

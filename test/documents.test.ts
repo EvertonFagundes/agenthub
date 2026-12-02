@@ -29,10 +29,23 @@ test("normalizeDocumentInputs deriva nome, título e tamanho", () => {
   assert.equal(document.bytes, Buffer.byteLength(document.content, "utf8"));
 });
 
+test("normalizeDocumentInputs aceita documentos compartilhados com todos", () => {
+  const [document, specific] = normalizeDocumentInputs([
+    { role: "all", filename: "guia-do-time.md", content: "# Guia\n\nVale para todos." },
+    { role: "reviewer", filename: "checklist.md", content: "Checklist." },
+  ]);
+
+  assert.ok(document);
+  assert.equal(document.role, "all");
+  assert.equal(document.filename, "guia-do-time.md");
+  assert.equal(document.title, "guia do time");
+  assert.equal(specific?.role, "reviewer");
+});
+
 test("normalizeDocumentInputs rejeita papel, conteúdo e formato inválidos", () => {
   assert.throws(
     () => normalizeDocumentInputs([{ role: "hacker", content: "x" }]),
-    (error: unknown) => error instanceof DocumentError && /papel inválido/.test(error.message),
+    (error: unknown) => error instanceof DocumentError && /destino inválido/.test(error.message),
   );
   assert.throws(
     () => normalizeDocumentInputs([{ role: "research", content: "   " }]),

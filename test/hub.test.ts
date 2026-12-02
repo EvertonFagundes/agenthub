@@ -430,7 +430,7 @@ test("cancelamento interrompe a missão e preserva o estado", async (t) => {  co
   assert.ok(persisted?.events.some((event) => event.type === "run.cancelled"));
 });
 
-test("documentos de apoio chegam apenas ao agente do papel escolhido", async (t) => {
+test("documentos de apoio chegam ao papel escolhido e os compartilhados a todos", async (t) => {
   const requests: Array<{
     meta: CompletionRequest["meta"];
     system: string;
@@ -495,6 +495,7 @@ test("documentos de apoio chegam apenas ao agente do papel escolhido", async (t)
     { goal: "Validar documentos de apoio por agente" },
     { provider: "docs", model: "docs-model", concurrency: 2 },
     [
+      { role: "all", filename: "guia.md", content: "DOC-COMPARTILHADO: vale para o time inteiro." },
       { role: "planner", filename: "plano.md", content: "DOC-PLANEJADOR: priorize clareza." },
       { role: "research", filename: "pesquisa.md", content: "DOC-PESQUISA: use dados primários." },
       { role: "reviewer", filename: "revisao.md", content: "DOC-REVISOR: exija fontes." },
@@ -504,33 +505,46 @@ test("documentos de apoio chegam apenas ao agente do papel escolhido", async (t)
 
   const final = await hub.waitFor(run.id);
   assert.equal(final.status, "completed");
-  assert.equal(final.documents.length, 4);
+  assert.equal(final.documents.length, 5);
   assert.ok(final.documents.every((document) => !("content" in document)));
   assert.ok(final.events.some((event) => event.type === "run.documents"));
+  assert.match(
+    final.events.find((event) => event.type === "run.documents")?.message ?? "",
+    /compartilhado\(s\) com todos/,
+  );
 
   const stored = final.documents.find((document) => document.role === "research");
   assert.ok(stored);
   assert.equal(await store.readInput(run.id, stored), "DOC-PESQUISA: use dados primários.");
 
+  const shared = final.documents.find((document) => document.role === "all");
+  assert.ok(shared);
+  assert.equal(await store.readInput(run.id, shared), "DOC-COMPARTILHADO: vale para o time inteiro.");
+
   const planRequest = requests.find((request) => request.meta.kind === "plan");
   assert.match(planRequest?.user ?? "", /DOC-PLANEJADOR/);
+  assert.match(planRequest?.user ?? "", /DOC-COMPARTILHADO/);
 
   const researchRequest = requests.find(
     (request) => request.meta.kind === "task" && request.meta.role === "research",
   );
   assert.match(researchRequest?.user ?? "", /DOC-PESQUISA/);
+  assert.match(researchRequest?.user ?? "", /DOC-COMPARTILHADO/);
   assert.doesNotMatch(researchRequest?.user ?? "", /DOC-REVISOR/);
 
   const writingRequest = requests.find(
     (request) => request.meta.kind === "task" && request.meta.role === "writing",
   );
   assert.doesNotMatch(writingRequest?.user ?? "", /DOC-PESQUISA/);
+  assert.match(writingRequest?.user ?? "", /DOC-COMPARTILHADO/);
 
   const reviewRequest = requests.find((request) => request.meta.kind === "review");
   assert.match(reviewRequest?.user ?? "", /DOC-REVISOR/);
+  assert.match(reviewRequest?.user ?? "", /DOC-COMPARTILHADO/);
 
   const synthesisRequest = requests.find((request) => request.meta.kind === "synthesize");
   assert.match(synthesisRequest?.user ?? "", /DOC-SINTESE/);
+  assert.match(synthesisRequest?.user ?? "", /DOC-COMPARTILHADO/);
 });
 
 function singleTaskProvider(options: {

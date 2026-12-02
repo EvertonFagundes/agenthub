@@ -9,8 +9,8 @@
       content="Um objetivo, um plano, vários especialistas. Central de trabalho local para equipes de agentes de IA."
     />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=20261202b" />
-    <script src="/app.js?v=20261202b" defer></script>
+    <link rel="stylesheet" href="/styles.css?v=20261202c" />
+    <script src="/app.js?v=20261202c" defer></script>
   </head>
   <body>
     <div class="background-grid" aria-hidden="true"></div>
@@ -72,9 +72,10 @@
             </label>
 
             <div class="field doc-field">
-              <span class="field-label">Documentos por agente <em>opcional</em></span>
+              <span class="field-label">Documentos de apoio <em>opcional</em></span>
               <div class="doc-controls">
-                <select id="doc-role" aria-label="Agente que vai ler o documento">
+                <select id="doc-role" aria-label="Quem vai ler o documento">
+                  <option value="all">Todo o time · compartilhado</option>
                   <option value="planner">Atlas · Planejamento</option>
                   <option value="research">Nova · Pesquisa</option>
                   <option value="analysis">Kepler · Análise</option>
@@ -97,8 +98,8 @@
               </div>
               <div id="doc-list" class="doc-list" aria-live="polite"></div>
               <p id="doc-hint" class="doc-hint">
-                Arquivos de texto até 60 KB cada, 12 por missão. O conteúdo vai apenas
-                para o agente escolhido.
+                Arquivos de texto até 60 KB cada, 12 por missão. Escolha um agente
+                específico ou compartilhe com todos.
               </p>
             </div>
 
