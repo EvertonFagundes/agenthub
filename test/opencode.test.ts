@@ -312,3 +312,32 @@ test("perfil Python habilita ferramentas e restringe escrita à workspace", asyn
   assert.match(profile, /"build":"agenthub-python"/);
   assert.match(profile, /AGENTHUB_CONCURRENCY=1/);
 });
+
+test("perfil terminal habilita shell amplo e mantém escrita na workspace", async () => {
+  const agent = await readFile(
+    new URL("../.opencode/agents/agenthub-terminal.md", import.meta.url),
+    "utf8",
+  );
+  assert.match(agent, /mode: primary/);
+  assert.match(agent, /action: shell[\s\S]*?resource: "\*"[\s\S]*?effect: allow/);
+  assert.match(agent, /resource: "\.agenthub\/workspace\/\*"/);
+  assert.match(agent, /\.agenthub\/workspace\//);
+
+  const profile = await readFile(new URL("../.env.opencode-terminal", import.meta.url), "utf8");
+  assert.match(profile, /AGENTHUB_OPENCODE_ALLOW_TOOLS=true/);
+  assert.match(profile, /AGENTHUB_OPENCODE_AUTO=true/);
+  assert.match(profile, /AGENTHUB_CONCURRENCY=1/);
+  assert.match(profile, /"build":"agenthub-terminal"/);
+  assert.match(profile, /"writing":"agenthub-terminal"/);
+
+  const defaultProfile = await readFile(new URL("../.env.opencode", import.meta.url), "utf8");
+  assert.match(defaultProfile, /"build":"agenthub-terminal"/);
+  assert.match(defaultProfile, /AGENTHUB_OPENCODE_ALLOW_TOOLS=true/);
+  assert.match(defaultProfile, /AGENTHUB_OPENCODE_AUTO=true/);
+
+  const pkg = JSON.parse(
+    await readFile(new URL("../package.json", import.meta.url), "utf8"),
+  ) as { scripts: Record<string, string> };
+  assert.match(pkg.scripts["serve:terminal"] ?? "", /\.env\.opencode-terminal/);
+  assert.match(pkg.scripts["mission:terminal"] ?? "", /\.env\.opencode-terminal/);
+});

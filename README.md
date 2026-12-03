@@ -203,7 +203,7 @@ Pré-requisitos:
 - OpenCode V2 instalado e autenticado (`opencode --version`);
 - um agente `primary` ou `all` para cada papel que você quer usar. Agentes `subagent` puros não podem ser selecionados diretamente pelo `opencode run --agent`.
 
-Este repositório já vem com os nove agentes em `.opencode/agents/` e dois perfis de ambiente: `.env.opencode` (somente texto) e `.env.opencode-python` (execução de Python). Para subir o dashboard já com OpenCode:
+Este repositório já vem com os dez agentes em `.opencode/agents/` e três perfis de ambiente: `.env.opencode` (papel de execução com terminal), `.env.opencode-python` (execução restrita a Python) e `.env.opencode-terminal` (todos os papéis de trabalho com terminal). Para subir o dashboard já com OpenCode:
 
 ```powershell
 npm run serve:opencode
@@ -216,6 +216,21 @@ npm run mission:opencode -- "Criar um guia de rotina para freelancers"
 ```
 
 O perfil usa concorrência 2 e timeout de 15 minutos por chamada. Para usar seus próprios agentes, edite `AGENTHUB_OPENCODE_AGENTS` em `.env.opencode` ou exporte as variáveis no terminal.
+
+### Terminal
+
+No perfil padrão, o papel **Execução (Forge)** usa o agente **agenthub-terminal**: ele pode rodar comandos locais e gerar arquivos reais em `.agenthub/workspace/`. Pesquisa, análise, conteúdo e design continuam somente leitura para reduzir conflitos.
+
+Para dar terminal a **todos os papéis de trabalho**, use o perfil dedicado:
+
+```powershell
+npm run serve:terminal
+
+# ou uma missão direta
+npm run mission:terminal -- "Gerar um contrato em DOCX e PDF e validar os arquivos"
+```
+
+Esse perfil usa concorrência 1 para evitar que dois agentes disputem o mesmo terminal/workspace. O shell é amplo, mas o prompt instrui o agente a trabalhar apenas em `.agenthub/workspace/`, não alterar o projeto e não executar comandos destrutivos. Isso **não é um sandbox**: rode apenas missões confiáveis.
 
 ### Gerar imagens e vídeos com Python
 
@@ -477,7 +492,7 @@ Decisões de projeto:
 
 - **Sem framework no frontend.** O dashboard é HTML/CSS/JavaScript puro; o renderer Markdown escapa todo HTML antes de formatar.
 - **Sem banco de dados.** Cada missão vira uma pasta com `state.json` e artefatos Markdown, fácil de versionar, inspecionar e apagar.
-- **Texto por padrão.** `mock` e `openai` não executam comandos, não acessam arquivos e não navegam na web. O provider `opencode` pode dar aos agentes as ferramentas que eles já têm; nesse caso, a segurança depende das permissões configuradas no próprio agente. Para trabalho com ferramentas, use agentes somente leitura ou worktrees isolados.
+- **Terminal opcional.** `mock` e `openai` não executam comandos, não acessam arquivos e não navegam na web. O provider `opencode` pode dar aos agentes as ferramentas que eles já têm. O perfil padrão usa o `agenthub-terminal` no papel de execução; `serve:terminal` libera terminal para todos os papéis de trabalho. A segurança depende das permissões do agente e do bom senso da missão; não é um sandbox.
 - **Local-first.** O servidor escuta em `127.0.0.1` e não envia telemetria. As únicas chamadas externas vão para o endpoint configurado.
 - **Estado explícito.** Cada tarefa tem máquina de estados (`pending → running → reviewing → revising → done/failed`) e a missão inteira também. Nada de progresso implícito.
 
@@ -502,7 +517,8 @@ npm run serve
 - reaproveitamento de artefato existente antes de gerar de novo;
 - servidor HTTP: health, estáticos, CSP, validação de briefing, documentos, download de artefatos, bloqueio de Host externo e encerramento com SSE aberto;
 - parser NDJSON, tokens, erros e mapeamento de agentes do OpenCode;
-- execução do adaptador do OpenCode com um CLI falso, incluindo stdin.
+- execução do adaptador do OpenCode com um CLI falso, incluindo stdin;
+- perfis com ferramentas: Python restrito e terminal amplo com escrita limitada à workspace.
 
 O GitHub Actions roda `typecheck`, testes e build em cada push para `main`.
 
@@ -513,7 +529,7 @@ O GitHub Actions roda `typecheck`, testes e build em cada push para `main`.
 - A revisão também é feita por LLM; ela reduz erros, mas não garante correção factual.
 - O provider `opencode` depende do CLI V2 e de agentes `primary`/`all`. Agentes `subagent` puros não são selecionáveis diretamente.
 - Cada chamada do OpenCode abre um processo e uma sessão; uma missão completa pode levar muitos minutos. O timeout é por chamada, não por missão, e o dashboard acompanha o estado por tarefa — não o streaming token a token.
-- O AgentHub não impõe permissões de ferramentas aos agentes do OpenCode. Se o agente puder editar arquivos ou rodar shell, isso continua valendo durante a missão; configure permissões restritivas ou use um diretório/worktree isolado.
+- O AgentHub não impõe permissões de ferramentas aos agentes do OpenCode. O `agenthub-terminal` pode executar comandos e gravar em `.agenthub/workspace/`, mas **não é um sandbox**: comandos de shell podem alcançar outros caminhos. Use `serve:terminal` com concorrência 1, revise o agente e rode apenas missões confiáveis.
 - Missões interrompidas por queda ou reinício do servidor são retomadas automaticamente ao subir de novo (até o limite de reinícios configurado); o dashboard reconecta sozinho e volta a acompanhar o estado.
 - O dashboard não tem autenticação e foi desenhado para uso local. Escutando em loopback, o servidor rejeita requisições cujo `Host` não seja local (proteção contra DNS rebinding). Ainda assim, não exponha a porta na internet sem adicionar autenticação, TLS e limites de requisição.
 - Não há controle de custo por missão. Acompanhe o uso de tokens no dashboard e no relatório.
@@ -524,7 +540,7 @@ O GitHub Actions roda `typecheck`, testes e build em cada push para `main`.
 - orçamento máximo de tokens por missão;
 - exportação do pacote final em ZIP/PDF;
 - múltiplos revisores e votação;
-- integração opcional com ferramentas (shell, navegador, arquivos) via sandbox;
+- sandbox real para ferramentas (shell, navegador e arquivos);
 - integração nativa com o servidor do OpenCode, com streaming e permissões em tempo real;
 - adaptadores para outros formatos de API;
 - autenticação para uso em rede local compartilhada.

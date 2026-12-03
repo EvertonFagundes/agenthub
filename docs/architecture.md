@@ -253,7 +253,8 @@ O guia do provider OpenCode está em [opencode.md](opencode.md).
 - O corpo de requisições é limitado a 1 MB; artefatos e ids são validados.
 - O renderer Markdown escapa HTML antes de formatar; ainda assim, conteúdo de LLM é **não confiável** e deve ser revisado.
 - `mock` e `openai` são somente texto: não executam shell, não editam arquivos e não navegam.
-- O provider `opencode` pode dar aos agentes as ferramentas que eles já têm. A AgentHub **não impõe** permissões; use agentes somente leitura ou worktrees isolados.
+- O provider `opencode` pode dar aos agentes as ferramentas que eles já têm. A AgentHub **não impõe** permissões; elas vêm do arquivo do agente no OpenCode.
+- O perfil padrão libera terminal apenas no papel de execução (`agenthub-terminal`); `serve:terminal` libera terminal para todos os papéis de trabalho com concorrência 1. A escrita é restrita por prompt/permissões a `.agenthub/workspace/`, mas **não há sandbox**: comandos de shell podem alcançar outros caminhos.
 - Não há controle de custo por missão. Acompanhe tokens no dashboard e no relatório.
 
 ## Decisões de projeto
@@ -262,7 +263,7 @@ O guia do provider OpenCode está em [opencode.md](opencode.md).
 - **Sem banco de dados.** Uma pasta por missão é fácil de inspecionar, versionar e apagar.
 - **Estado explícito.** Toda tarefa e toda missão têm estados nomeados; não há progresso implícito.
 - **Local-first.** O caminho padrão funciona offline com `mock`.
-- **Texto por padrão.** Ferramentas são uma opção consciente do provider `opencode`, não o comportamento padrão.
+- **Texto por padrão.** Ferramentas são uma opção consciente do provider `opencode`, não o comportamento padrão. O terminal é habilitado por perfil e por agente.
 
 ## Como estender
 

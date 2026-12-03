@@ -60,7 +60,7 @@ Agentes com `mode: subagent` rodam apenas como filhos de outro agente e **não p
 
 ### Setup já incluído neste repositório
 
-Os nove agentes de exemplo já estão em `.opencode/agents/` e o arquivo `.env.opencode` mapeia cada papel para o agente correspondente. O script carrega esse arquivo sem alterar o resto do seu ambiente:
+Os dez agentes de exemplo já estão em `.opencode/agents/` e o arquivo `.env.opencode` mapeia cada papel para o agente correspondente. O script carrega esse arquivo sem alterar o resto do seu ambiente:
 
 ```powershell
 npm run serve:opencode
@@ -72,11 +72,13 @@ Para uma missão pela CLI:
 npm run mission:opencode -- "Criar um guia de rotina para freelancers"
 ```
 
-O perfil usa concorrência 2, `AGENTHUB_OPENCODE_TIMEOUT_MS=900000` e os ids `agenthub-atlas`, `agenthub-nova`, `agenthub-kepler`, `agenthub-lumen`, `agenthub-forge`, `agenthub-iris`, `agenthub-vega` e `agenthub-orion`.
+O perfil usa concorrência 2, `AGENTHUB_OPENCODE_TIMEOUT_MS=900000` e os ids `agenthub-atlas`, `agenthub-nova`, `agenthub-kepler`, `agenthub-lumen`, `agenthub-terminal`, `agenthub-iris`, `agenthub-vega` e `agenthub-orion`. O papel de execução usa o terminal; os demais são somente leitura.
 
 ### Gerar imagens e vídeos com Python
 
 O arquivo `.env.opencode-python` ativa o perfil de execução: os papéis de trabalho usam o agente **agenthub-python**, enquanto planejamento, revisão e síntese continuam somente texto.
+
+O arquivo `.env.opencode-terminal` dá terminal a **todos os papéis de trabalho** usando o agente **agenthub-terminal**. Ele usa concorrência 1 e `AGENTHUB_OPENCODE_AUTO=true`:
 
 ```powershell
 npm run serve:python
@@ -166,7 +168,7 @@ A opção **OpenCode (agentes locais)** aparece habilitada no formulário de nov
 
 ## Agentes prontos para usar
 
-O diretório [`examples/opencode/agents`](../examples/opencode/agents) contém nove agentes de exemplo: oito perfis de papel somente leitura e um executor Python com permissões restritas ao workspace.
+O diretório [`examples/opencode/agents`](../examples/opencode/agents) contém dez agentes de exemplo: oito perfis de papel somente leitura, um executor Python com permissões restritas ao workspace e um executor de terminal com shell amplo e escrita restrita ao workspace.
 
 ```text
 examples/opencode/agents/
@@ -178,7 +180,8 @@ examples/opencode/agents/
 ├── agenthub-iris.md
 ├── agenthub-vega.md
 ├── agenthub-orion.md
-└── agenthub-python.md
+├── agenthub-python.md
+└── agenthub-terminal.md
 ```
 
 Copie os arquivos para um destes locais:
@@ -189,7 +192,7 @@ Copie os arquivos para um destes locais:
 Depois use o mapa completo:
 
 ```powershell
-$env:AGENTHUB_OPENCODE_AGENTS = '{"planner":"agenthub-atlas","research":"agenthub-nova","analysis":"agenthub-kepler","writing":"agenthub-lumen","build":"agenthub-forge","design":"agenthub-iris","reviewer":"agenthub-vega","synthesizer":"agenthub-orion"}'
+$env:AGENTHUB_OPENCODE_AGENTS = '{"planner":"agenthub-atlas","research":"agenthub-nova","analysis":"agenthub-kepler","writing":"agenthub-lumen","build":"agenthub-terminal","design":"agenthub-iris","reviewer":"agenthub-vega","synthesizer":"agenthub-orion"}'
 npm run mission -- "Criar um guia de rotina para freelancers" --provider opencode --concurrency 2
 ```
 
